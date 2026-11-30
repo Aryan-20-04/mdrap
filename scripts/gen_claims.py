@@ -19,6 +19,101 @@ from pathlib import Path
 from typing import Any
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_FULL_SHA1_RE = re.compile(r"[0-9a-f]{40}")
+
+
+def _run_git(
+    repo_root: str | os.PathLike[str], *args: str
+) -> subprocess.CompletedProcess[str] | None:
+    try:
+        return subprocess.run(
+            ["git", *args],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except Exception:
+        return None
+
+
+def verify_commit_provenance(
+    commit: Any,
+    repo_root: str | os.PathLike[str] = _REPO_ROOT,
+) -> str | None:
+    """Validate manifest commit provenance via full SHA-1 format and Git ancestry.
+
+    Returns None when valid, or a diagnostic error string when invalid or unverifiable.
+    Strictly read-only: never fetches, checks out, resets, or mutates Git state.
+    """
+    if not isinstance(commit, str) or not _FULL_SHA1_RE.fullmatch(commit):
+        return (
+            "Field 'commit' must be a full 40-character lowercase Git SHA-1 identifier, "
+            f"found {commit!r}"
+        )
+
+    root_path = Path(repo_root)
+    if not (root_path / ".git").exists():
+        return (
+            f"Git history unavailable at {root_path} (.git not found); "
+            f"cannot verify provenance of manifest commit {commit}"
+        )
+
+    head_res = _run_git(root_path, "rev-parse", "--verify", "HEAD^{commit}")
+    if head_res is None or head_res.returncode != 0:
+        return (
+            "Git history unavailable: could not resolve current HEAD commit "
+            f"to verify manifest commit {commit}"
+        )
+    resolved_head = head_res.stdout.strip()
+
+    shallow_res = _run_git(root_path, "rev-parse", "--is-shallow-repository")
+    is_shallow = (
+        shallow_res is not None
+        and shallow_res.returncode == 0
+        and shallow_res.stdout.strip().lower() == "true"
+    )
+
+    obj_res = _run_git(root_path, "cat-file", "-t", commit)
+    if obj_res is None or obj_res.returncode != 0 or obj_res.stdout.strip() != "commit":
+        if is_shallow:
+            return (
+                f"Cannot verify ancestry for manifest commit {commit} against HEAD {resolved_head}: "
+                "repository is a shallow clone with incomplete Git history; "
+                "fetch full history (e.g. fetch-depth: 0)"
+            )
+        if obj_res is not None and obj_res.returncode == 0:
+            return (
+                f"Field 'commit' references a Git {obj_res.stdout.strip()} object, "
+                f"not a commit: {commit}"
+            )
+        return f"Field 'commit' references a missing Git commit object: {commit}"
+
+    anc_res = _run_git(root_path, "merge-base", "--is-ancestor", commit, resolved_head)
+    if anc_res is None:
+        return (
+            f"Failed to run Git ancestry check for manifest commit {commit} "
+            f"against HEAD {resolved_head}"
+        )
+    if anc_res.returncode == 0:
+        return None
+    if anc_res.returncode == 1:
+        if is_shallow:
+            return (
+                f"Cannot verify ancestry for manifest commit {commit} against HEAD {resolved_head}: "
+                "shallow repository history prevented establishing full commit ancestry"
+            )
+        return f"Field 'commit' ({commit}) is not an ancestor of current HEAD ({resolved_head})"
+    if is_shallow:
+        return (
+            f"Cannot verify ancestry for manifest commit {commit} against HEAD {resolved_head}: "
+            "shallow repository history is incomplete"
+        )
+    detail = (anc_res.stderr or anc_res.stdout or "").strip()
+    return (
+        f"Git ancestry verification failed for manifest commit {commit} "
+        f"against HEAD {resolved_head}" + (f": {detail}" if detail else "")
+    )
 
 
 def get_git_commit(repo_root: str | os.PathLike[str] = _REPO_ROOT) -> str:
@@ -124,9 +219,102 @@ def build_claims_manifest(
     }
 
 
-def compare_manifests(expected: dict[str, Any], existing: dict[str, Any]) -> list[str]:
+def _is_non_negative_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _claim_passed_range(verified_claim: Any) -> tuple[int, int] | None:
+    """Return inclusive [low, high] passed-count range parsed from '<N>+' in verified_claim."""
+    if not isinstance(verified_claim, str):
+        return None
+    match = re.search(r"(?<!\d)(\d[\d,]*)\+", verified_claim)
+    if not match:
+        return None
+    low = int(match.group(1).replace(",", ""))
+    return low, low + 49
+
+
+def _validate_counts_entry(
+    label: str,
+    counts: Any,
+    claim_value: Any,
+) -> list[str]:
+    """Validate failed==0, errors==0, and passed within the verified_claim 50-test bucket."""
+    if not isinstance(counts, dict):
+        return [
+            f"Field 'test_counts' ({label}) must be a mapping, found {type(counts).__name__}"
+        ]
+
+    errors: list[str] = []
+    if "failed" not in counts:
+        errors.append(
+            f"Field 'test_counts.failed' ({label}) missing: observed <missing>, allowed 0"
+        )
+    else:
+        failed_val = counts.get("failed")
+        if not (_is_non_negative_int(failed_val) and failed_val == 0):
+            errors.append(
+                f"Field 'test_counts.failed' ({label}) mismatch: observed {failed_val!r}, allowed 0"
+            )
+
+    if "errors" in counts:
+        errors_val = counts.get("errors")
+        if not (_is_non_negative_int(errors_val) and errors_val == 0):
+            errors.append(
+                f"Field 'test_counts.errors' ({label}) mismatch: observed {errors_val!r}, allowed 0"
+            )
+
+    claim_range = _claim_passed_range(claim_value)
+    if "passed" not in counts:
+        allowed_desc = (
+            f"integer in [{claim_range[0]}, {claim_range[1]}]"
+            if claim_range is not None
+            else "non-negative integer"
+        )
+        errors.append(
+            f"Field 'test_counts.passed' ({label}) missing: observed <missing>, allowed {allowed_desc}"
+        )
+        return errors
+
+    passed_val = counts.get("passed")
+    if not _is_non_negative_int(passed_val):
+        allowed_desc = (
+            f"integer in [{claim_range[0]}, {claim_range[1]}]"
+            if claim_range is not None
+            else "non-negative integer"
+        )
+        errors.append(
+            f"Field 'test_counts.passed' ({label}) invalid: observed {passed_val!r}, allowed {allowed_desc}"
+        )
+        return errors
+
+    if isinstance(claim_value, str):
+        rounded_baseline = (passed_val // 50) * 50
+        if claim_range is None:
+            errors.append(
+                f"Field 'test_counts.passed' ({label}) unverifiable against verified_claim {claim_value!r}: "
+                f"observed {passed_val}, allowed '<N>+' threshold matching bucket {rounded_baseline:,}+"
+            )
+        elif not _matches_doc_claim(claim_value, rounded_baseline) or not (
+            claim_range[0] <= passed_val <= claim_range[1]
+        ):
+            errors.append(
+                f"Field 'test_counts.passed' ({label}) out of range for verified_claim {claim_value!r}: "
+                f"observed {passed_val}, allowed [{claim_range[0]}, {claim_range[1]}]"
+            )
+
+    return errors
+
+
+def compare_manifests(
+    expected: dict[str, Any],
+    existing: dict[str, Any],
+    repo_root: str | os.PathLike[str] | None = None,
+) -> list[str]:
     """Compare expected in-memory claims manifest against parsed existing manifest."""
     mismatches: list[str] = []
+    if not isinstance(expected, dict):
+        return ["Expected manifest root JSON value must be an object"]
     if not isinstance(existing, dict):
         return ["Existing manifest root JSON value must be an object"]
 
@@ -143,7 +331,6 @@ def compare_manifests(expected: dict[str, Any], existing: dict[str, Any]) -> lis
 
     for field in (
         "mdrap_version",
-        "commit",
         "install_command",
         "verified_claim",
         "scope",
@@ -153,24 +340,29 @@ def compare_manifests(expected: dict[str, Any], existing: dict[str, Any]) -> lis
                 f"Field '{field}' mismatch: expected {expected.get(field)!r}, found {existing.get(field)!r}"
             )
 
+    commit_val = existing.get("commit")
+    if repo_root is not None:
+        provenance_err = verify_commit_provenance(commit_val, repo_root=repo_root)
+        if provenance_err:
+            mismatches.append(provenance_err)
+    elif not isinstance(commit_val, str) or not _FULL_SHA1_RE.fullmatch(commit_val):
+        mismatches.append(
+            "Field 'commit' must be a full 40-character lowercase Git SHA-1 identifier, "
+            f"found {commit_val!r}"
+        )
+
     expected_counts = expected.get("test_counts")
     existing_counts = existing.get("test_counts")
-    if not isinstance(existing_counts, dict):
-        mismatches.append(
-            f"Field 'test_counts' must be a mapping, found {type(existing_counts).__name__}"
+    target_claim = existing.get("verified_claim")
+    if not isinstance(target_claim, str):
+        target_claim = expected.get("verified_claim")
+
+    mismatches.extend(_validate_counts_entry("expected", expected_counts, target_claim))
+    mismatches.extend(
+        _validate_counts_entry(
+            "existing", existing_counts, existing.get("verified_claim")
         )
-    elif existing_counts != expected_counts:
-        if isinstance(expected_counts, dict):
-            all_count_keys = sorted(
-                set(expected_counts.keys()) | set(existing_counts.keys())
-            )
-            for key in all_count_keys:
-                if existing_counts.get(key) != expected_counts.get(key):
-                    mismatches.append(
-                        f"Field 'test_counts.{key}' mismatch: expected {expected_counts.get(key)!r}, found {existing_counts.get(key)!r}"
-                    )
-        else:
-            mismatches.append("Field 'test_counts' mismatch")
+    )
 
     return mismatches
 
@@ -262,7 +454,7 @@ def main():
             )
             sys.exit(1)
 
-        mismatches = compare_manifests(manifest, existing_manifest)
+        mismatches = compare_manifests(manifest, existing_manifest, repo_root=repo_root)
         if mismatches:
             print(
                 f"[FAIL] Claims manifest mismatch against computed verification state ({manifest_path}):",
