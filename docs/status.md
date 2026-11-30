@@ -8,7 +8,7 @@ This document provides an honest, auditable record of the verification status of
 
 | Operating Mode | Scope | Verification Status | Operational Clearance |
 | --- | --- | --- | --- |
-| **Mode A** | Single-Host Process Isolation, Native C Fastpath & SHM v3 | **100% PASS** (11/11 Release Gates, 1,700+ tests) | Production Ready (Single-Node Low Latency) |
+| **Mode A** | Single-Host Process Isolation, Native C Fastpath & SHM v3 | **100% PASS** (11/11 Release Gates, 1,550+ tests) | Production Ready (Single-Node Low Latency) |
 | **Mode B** | Multi-Host Distributed Clustering & Failover | **NOT SUPPORTED** | Strictly Single-Node Scope (Architectural Non-Goal) |
 | **Mode C** | Live Venue Ingestion (Binance, Coinbase, Kraken, OKX, Bybit) | **VERIFIED** | Live Public Market Data Validated (`src/mdrap/live.py`) |
 | **Mode D** | Physical Kernel-Bypass Hardware Acceleration (AF_XDP/DPDK) | **BLUEPRINT / EXPERIMENTAL** | Blueprint Documented; Requires Dedicated NIC Testbenches |
@@ -18,7 +18,7 @@ This document provides an honest, auditable record of the verification status of
 ## 2. What Is Verified (v5.3 Baseline)
 
 ### 2.1 Test Suite & Mathematical Parity
-- **1,700+ Core Automated Tests**: Clean baseline test execution across Windows 11 AMD64 and Linux.
+- **1,550+ Core Automated Tests**: Verified across Windows and Linux; exact pass/skip/deselect counts are recorded in [`audit/claims_manifest.json`](../audit/claims_manifest.json) (external observer sidecar suite verified separately: 117 collected (96 test functions, parametrized)). See [Claims Verification Contract](claims-verification.md).
 - **Dual-Tier Parity Guarantee**: Native C hot-path kernel (`src/mdrap/fastpath.c`, `src/mdrap/fastpath.py`) and pure Python fallback produce bit-for-bit identical outputs for all 15 financial quality rules (`MD001`–`MD015`).
 - **Decoupled Fallback Execution**: With `force_pure=True` or `MDRAP_DISABLE_FASTPATH="1"`, pure Python runs without C pointer dependency at **170,079.5 EPS** while native C achieves **510,820.1 EPS** (true **3.00x** speedup).
 - **Strict Boolean & Schema Rejection**: Type-enforcing validators prevent Python booleans, NaN, infinity, and malformed strings from passing numeric schema checks.
