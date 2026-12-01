@@ -1,14 +1,14 @@
 {
   "mdrap_version": "6.0.8",
-  "commit": "54259eb853e4f65dd9320bd32e4b9cd923525b07",
-  "generated_at": "2026-11-30T18:56:32.931354+00:00",
+  "commit": "d58f2682886c3f8e502e3362afc9d4724749f0cc",
+  "generated_at": "2026-12-01T16:42:08.147395+00:00",
   "install_command": "pip install -e .",
   "test_counts": {
-    "passed": 1577,
+    "passed": 1581,
     "skipped": 32,
     "deselected": 29,
     "failed": 0,
-    "total": 1609
+    "total": 1613
   },
   "verified_claim": "1,550+ core test suite passed cleanly",
   "scope": "Single-Node Process & IPC (Mode A)"
