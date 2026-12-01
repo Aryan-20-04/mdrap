@@ -598,29 +598,14 @@ def consolidate_test_results():
     test_results_path = _ARTIFACT_DIR / "TEST_RESULTS.json"
     test_results_path.write_text(json.dumps(result_data, indent=2), encoding="utf-8")
 
-    # Update claims_manifest.json with verified evidence
-    sys.path.insert(0, str(_REPO_ROOT / "src"))
-    import mdrap._version as v
-
-    manifest_path = _REPO_ROOT / "audit" / "claims_manifest.json"
-    manifest_data = {
-        "mdrap_version": v.__version__,
-        "commit": getattr(v, "__commit__", "unknown"),
-        "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "install_command": "pip install -e .",
-        "test_counts": {
-            "passed": total_passed,
-            "skipped": total_skipped,
-            "failed": total_failed,
-            "errors": total_errors,
-            "total": total_tests,
-        },
-        "verified_claim": f"{(total_passed // 100) * 100:,}+ core test suite passed cleanly",
-        "scope": "Single-Node Process & IPC (Mode A)",
-    }
-    manifest_path.write_text(json.dumps(manifest_data, indent=2), encoding="utf-8")
+    # NOTE: audit/claims_manifest.json is written ONLY by scripts/gen_claims.py.
+    # This runner used to rewrite it with a different schema, a short/unvalidated
+    # commit and different rounding, which made `gen_claims.py --check` fail.
     print(f"\n[+] Authoritative test results written to {test_results_path}")
-    print(f"[+] Claims manifest synchronized with {total_passed} verified tests")
+    print(
+        f"[+] {total_passed} tests passed. To refresh the claims manifest run: "
+        "python scripts/gen_claims.py"
+    )
 
 
 def main():
