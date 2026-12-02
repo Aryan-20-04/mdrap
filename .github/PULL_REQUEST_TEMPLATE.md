@@ -15,4 +15,4 @@ Briefly explain the goal of this pull request and the changes made.
   pytest tests/test_product_assurance.py tests/test_cli.py tests/test_pilot_readiness.py tests/test_claims_verification.py -q
   ```
 - [ ] **Pre-Flight Validation**: `python deploy/validate_environment.py` passes with zero errors.
-- [ ] **Documentation**: Updated corresponding developer guides in `docs/developer/`.
+- [ ] **Documentation**: Updated corresponding documentation in `docs/` (`python tools/check_docs.py` passes).

@@ -1,7 +1,7 @@
 # Operations & Maintenance Guide
 
 ## Goal
-Deploy, configure, monitor, and maintain MDRAP in production environments, ensuring service health, high availability via active-passive WAL streaming, and zero silent data corruption.
+Deploy, configure, monitor, and maintain MDRAP in production single-node environments, ensuring service health, crash-safe SQLite WAL backup and recovery, and zero silent data corruption.
 
 ## Prerequisites
 - Python 3.10+
@@ -56,16 +56,18 @@ Key operational metrics include:
 - `mdrap_wal_fsync_duration_seconds`: Histogram of disk sync latency.
 - `mdrap_shm_drop_count`: Counter for socket/ring backpressure evictions.
 
-### Step 5: Active-Passive WAL Replication
-To establish an active-passive standby instance, run the streaming journal replicator daemon (`src/mdrap/journal_replicator.py`):
+### Step 5: Online SQLite WAL Backup & Restore
+Use the zero-downtime SQLite backup and integrity verification scripts rather than copying database files directly:
 
 ```bash
-# Standby node: listen for streaming WAL chunks
-python -m mdrap.journal_replicator --mode standby --bind 0.0.0.0:9990 --target-dir /var/lib/mdrap/wal/
+# Create an online backup with page and audit-chain verification
+python scripts/backup.py --db /var/lib/mdrap/mdrap.db --out-dir /var/backups/mdrap/
 
-# Primary node: stream WAL segments to standby
-python -m mdrap.journal_replicator --mode primary --peer 10.0.0.2:9990 --wal-dir /var/lib/mdrap/wal/
+# Restore atomically from a verified backup
+python scripts/restore.py --backup /var/backups/mdrap/mdrap_backup_latest.db --db /var/lib/mdrap/mdrap.db
 ```
+
+See the [Backup & Restore Guide](../backup-restore.md) for compression, retention, and disaster recovery details.
 
 ### Step 6: Run Environment Diagnostics
 Execute the built-in diagnostic tool to verify compiler acceleration and hardware profile:
@@ -86,10 +88,63 @@ mdrap doctor --json
 }
 ```
 
+## Infrastructure Sizing & Hardware Recommendations
+
+| Workload Tier | Daily Events | CPU Cores | RAM | Storage Type | Recommended Instance |
+|---|---|---|---|---|---|
+| **Standard Evaluation** | < 5,000,000 | 4 cores | 8 GB | Standard SSD | AWS `c6i.xlarge` / GCP `c2-standard-4` |
+| **Institutional Desk** | 5M – 50M | 8–16 cores | 32 GB | NVMe SSD | AWS `c6i.4xlarge` / GCP `c2-standard-16` |
+| **High-Frequency Multi-Venue** | > 100,000,000 | 32+ cores | 64 GB+ | Direct-Attached NVMe | Dedicated Bare-Metal with Linux kernel >= 6.0 |
+
+- **Filesystem**: `ext4` or `xfs` with `noatime` mount option recommended on Linux.
+- **SQLite WAL**: Writes are batched using `executemany` with `PRAGMA synchronous = NORMAL`; NVMe drives keep checkpoints in single-digit milliseconds.
+
+## Container Deployment (Docker Compose)
+
+MDRAP runs as a self-hosted single-node sidecar with no external SaaS or database dependencies (`docker-compose.yml`, `Dockerfile`):
+
+```bash
+# Set required security variables in .env before starting
+docker compose up -d
+```
+
+- Persistent data is stored in the `mdrap-data` Docker volume (`/data/mdrap.db`).
+- The API binds loopback on the host (`127.0.0.1:8000:8000`) by default and exposes healthcheck `GET /v1/health`.
+
+## TLS Termination via Reverse Proxy
+
+To enable automated HTTPS and TLS 1.3 termination using the included `Caddyfile`:
+
+1. Configure `DOMAIN` and `MDRAP_API_KEY_SALT` in `.env`:
+   ```bash
+   DOMAIN=mdrap.internal.firm.com
+   ```
+2. Start containers with the `tls` (or `production`) profile enabled:
+   ```bash
+   docker compose --profile tls up -d
+   ```
+
+Caddy provisions internal or public ACME certificates and proxies HTTP and WebSocket traffic to `mdrap-core:8000`.
+
+## Environment Variables Reference
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MDRAP_API_KEY_SALT` | *(required)* | Hex/secret salt (16+ chars) for API key hashing. |
+| `MDRAP_HOST` | `127.0.0.1` (`0.0.0.0` in Docker) | Host IP for API binding. |
+| `MDRAP_PORT` | `8000` | Port for REST & WebSocket service. |
+| `MDRAP_DB_PATH` | `data/mdrap.db` | Path to persistent SQLite database file. |
+| `MDRAP_INITIAL_ADMIN_KEY` | *(auto-generated)* | Bootstrap master ADMIN API token on first boot. |
+| `MDRAP_CORS_ORIGINS` | `""` | Allowed CORS origin domains (comma-separated). |
+| `MDRAP_METRICS_AUTH` | `1` | Require authentication on `/metrics` endpoint. |
+| `POLYGON_API_KEY` | `""` | API key for Polygon.io market data feed. |
+| `DATABENTO_API_KEY` | `""` | API key for Databento market data feed. |
+| `COINBASE_API_KEY` | `""` | API credentials for Coinbase market data feed. |
+| `BINANCE_API_KEY` | `""` | API key for Binance WebSocket feed. |
+
 ## Troubleshooting
 - **Error: `MDRAP_API_KEY_SALT must be set`**: The API server refuses to boot without a salt to prevent insecure token hashing. Export `MDRAP_API_KEY_SALT` with at least 16 characters.
 - **SQLite Database Locked**: MDRAP configures SQLite WAL mode with a busy timeout. Ensure only one writer process connects to a given SQLite database file.
-- **Replication Lag Warning**: Verify TCP connectivity between primary and standby. Standby spools unacknowledged segments and reconnects with exponential backoff.
 
 ## Next Steps
 - Review all configuration flags in the [Configuration Reference](../reference/config.md).

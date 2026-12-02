@@ -5,11 +5,10 @@ Renders crisp 1080p (1920x1080) terminal video frames from actual verified outpu
 and encodes them via FFmpeg into:
   - tools/demo/mdrap_demo.mp4 (75-90s, high-bitrate H.264)
   - tools/demo/mdrap_demo.gif (<10MB optimized for README)
-  - brag-output/brag.mp4 & brag-output/brag.jpg (poster frame)
+  - tools/demo/poster.jpg (poster frame)
 """
 
 import os
-import shutil
 import subprocess
 import sys
 from PIL import Image, ImageDraw, ImageFont
@@ -642,11 +641,8 @@ def main():
     os.makedirs(frames_dir, exist_ok=True)
 
     fps = 30
-    total_frames = 0
-    frame_idx = 0
 
     print("1. Rendering high-resolution 1080p video frames...")
-    poster_frame_path = "brag-output/brag.jpg"
 
     for s_idx, scene in enumerate(SCENES):
         duration = scene["duration_s"]
@@ -660,8 +656,6 @@ def main():
 
         # Save poster frame on Scene 1
         if s_idx == 0:
-            os.makedirs("brag-output", exist_ok=True)
-            img.save(poster_frame_path, quality=95)
             img.save("tools/demo/poster.jpg", quality=95)
 
         # Write duplicate frames for FFmpeg image sequence
@@ -706,10 +700,6 @@ def main():
     ]
     subprocess.run(ffmpeg_cmd, check=True)
     print(f"   Saved MP4: {mp4_out} ({os.path.getsize(mp4_out):,} bytes)")
-
-    # Copy to brag-output/brag.mp4
-    shutil.copyfile(mp4_out, "brag-output/brag.mp4")
-    print(f"   Copied to brag-output/brag.mp4")
 
     print("\n3. Generating optimized GIF (<10MB) for README...")
     gif_out = "tools/demo/mdrap_demo.gif"

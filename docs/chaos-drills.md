@@ -26,3 +26,13 @@ To run the automated chaos drills locally:
 ```bash
 pytest tests/test_chaos.py -v
 ```
+
+For programmatic connector certification (`src/mdrap/chaos.py`), run `ConnectorCertificationSuite` against sandboxed local fixtures:
+
+```python
+from mdrap.chaos import ConnectorCertificationSuite
+
+suite = ConnectorCertificationSuite()
+report = suite.certify_connector(provider="BINANCE")
+print(f"{report.provider}: {report.final_verdict} ({report.scenarios_passed}/{report.scenarios_run})")
+```
