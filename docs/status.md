@@ -18,7 +18,7 @@ This document provides an honest, auditable record of the verification status of
 ## 2. What Is Verified (v6.0.8 Baseline)
 
 ### 2.1 Test Suite & Mathematical Parity
-- **1,600+ Core Automated Tests**: Verified across Windows and Linux; exact pass/skip/deselect counts are recorded in [`audit/claims_manifest.json`](../audit/claims_manifest.json) (external observer sidecar suite verified separately: 117 collected (96 test functions, parametrized)). See [Claims Verification Contract](claims-verification.md).
+- **1,550+ Core Automated Tests**: Verified across Windows and Linux; exact pass/skip/deselect counts are recorded in [`audit/claims_manifest.json`](../audit/claims_manifest.json) (external observer sidecar suite verified separately: 117 collected (96 test functions, parametrized)). See [Claims Verification Contract](claims-verification.md).
 - **Dual-Tier Parity Guarantee**: Native C hot-path kernel (`src/mdrap/fastpath.c`, `src/mdrap/fastpath.py`) and pure Python fallback (`MDRAP_DISABLE_FASTPATH="1"`) produce bit-for-bit identical outputs across all 15 deterministic quality rules (`MD001`–`MD015`, synchronized via `tools/gen_reasons.py`).
 - **Strict Boolean & Schema Rejection**: Type-enforcing validators reject Python booleans, `NaN`, infinity, and malformed strings before numeric schema checks.
 
