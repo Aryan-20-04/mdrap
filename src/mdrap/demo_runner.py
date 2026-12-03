@@ -234,7 +234,8 @@ def run_unified_demo(
     if quarantine_rows:
         store.write_quarantine_batch(quarantine_rows)
 
-    assert gap_canon is not None
+    if gap_canon is None:
+        raise RuntimeError("Demo corridor failed to emit expected SEQUENCE_GAP event")
     incident = inc_mgr.record_anomaly(
         event=gap_canon,
         anomaly_type="SEQUENCE_GAP",

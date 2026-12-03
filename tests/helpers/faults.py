@@ -19,21 +19,40 @@ def fail_commit_fsync(exc: Exception | None = None):
     if exc is None:
         exc = OSError(5, "EIO injected at batch commit boundary")
 
+    from mdrap import _durability
+
     real_fsync = os.fsync
+    real_fsync_fd = _durability.fsync_fd
+
+    skip = (
+        "_caller_name",
+        "hook",
+        "hook_fd",
+        "_execute_mock_call",
+        "_mock_call",
+        "__call__",
+        "fail_commit_fsync",
+        "fsync_fd",
+    )
+
+    def _caller_name() -> str:
+        frame = sys._getframe(1)
+        while frame and frame.f_code.co_name in skip:
+            frame = frame.f_back
+        return frame.f_code.co_name if frame else ""
 
     def hook(fd):
-        frame = sys._getframe(1)
-        while frame and frame.f_code.co_name in (
-            "hook",
-            "_execute_mock_call",
-            "_mock_call",
-            "__call__",
-            "fail_commit_fsync",
-        ):
-            frame = frame.f_back
-        if frame and frame.f_code.co_name == "append_batch":
+        if _caller_name() == "append_batch":
             raise exc
         return real_fsync(fd)
 
-    with mock.patch("os.fsync", side_effect=hook):
+    def hook_fd(fd):
+        if _caller_name() == "append_batch":
+            raise exc
+        return real_fsync_fd(fd)
+
+    with (
+        mock.patch("os.fsync", side_effect=hook),
+        mock.patch.object(_durability, "fsync_fd", side_effect=hook_fd),
+    ):
         yield

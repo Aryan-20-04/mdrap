@@ -14,6 +14,8 @@ except ImportError:
 
 logger = logging.getLogger("mdrap.durability")
 
+__stability__ = "stable"
+
 
 def fsync_fd(fd: int) -> None:
     """Flush OS file buffers to physical durable storage.
