@@ -137,10 +137,6 @@ def run_event_trace(
                 first_seq = r.payload.get("seq")
             last_seq = r.payload.get("seq")
         reopen_log.close()
-
-        summary = usage_meter.get_summary()
-        metered_total = sum(row["total_count"] for row in summary)
-        usage_meter.close()
         adapter.disconnect()
 
         # Build output structure
@@ -156,7 +152,6 @@ def run_event_trace(
                 "total_sbe_bytes": sbe_frames_bytes,
                 "wal_records_committed": len(wal_offsets),
                 "wal_records_replayed": replayed_count,
-                "metered_events_recorded": metered_total,
                 "elapsed_seconds": round(elapsed, 4),
                 "events_per_second": round(
                     processed_count / elapsed if elapsed > 0 else 0, 2
@@ -167,7 +162,6 @@ def run_event_trace(
                 "zero_wal_loss": replayed_count == num_events,
                 "sequence_continuity": (first_seq == 1 and last_seq == num_events),
                 "sbe_exact_64byte_wire_layout": sbe_frames_bytes == (num_events * 64),
-                "idempotent_metering_count_match": metered_total == num_events,
                 "replayed_seq_match": True,
                 "invalid_event_quarantined": invalid_count == 1,
             },

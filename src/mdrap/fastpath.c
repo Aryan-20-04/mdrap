@@ -1027,14 +1027,11 @@ EXPORT void fastpath_engine_replay_record(
     uint8_t status, uint8_t is_crossed, double exchange_ts, double ingest_ts, double broadcast_ts, double engine_us
 ) {
     if (!eng) return;
+    MD_LOCK(&eng->lock);
     uint32_t slot = (uint32_t)(seq & REPLAY_RING_MASK);
     FastReplayRecord *rec = &eng->replay_ring[slot];
     rec->is_valid = 0;
-#if defined(_MSC_VER)
-    _ReadWriteBarrier();
-#else
-    __asm__ __volatile__("" ::: "memory");
-#endif
+    MD_FENCE_RELEASE();
     rec->seq = seq;
     strncpy(rec->symbol, symbol ? symbol : "", sizeof(rec->symbol) - 1);
     rec->symbol[sizeof(rec->symbol) - 1] = '\0';
@@ -1047,11 +1044,7 @@ EXPORT void fastpath_engine_replay_record(
     rec->status = status; rec->is_crossed = is_crossed;
     rec->exchange_ts = exchange_ts; rec->ingest_ts = ingest_ts; rec->broadcast_ts = broadcast_ts;
     rec->engine_us = engine_us;
-#if defined(_MSC_VER)
-    _ReadWriteBarrier();
-#else
-    __asm__ __volatile__("" ::: "memory");
-#endif
+    MD_FENCE_RELEASE();
     rec->is_valid = 1;
 
     /* window bookkeeping: derive min from max so an out-of-order older seq can never widen it */
@@ -1059,6 +1052,7 @@ EXPORT void fastpath_engine_replay_record(
     if (eng->replay_max_seq >= REPLAY_RING_SIZE) eng->replay_min_seq = eng->replay_max_seq - REPLAY_RING_SIZE + 1;
     else if (eng->replay_total_recorded == 0 || seq < eng->replay_min_seq) eng->replay_min_seq = seq;
     eng->replay_total_recorded++;
+    MD_UNLOCK(&eng->lock);
 }
 
 /* Clamp [from,to] to what the ring can actually hold; returns 0 when nothing can match.
@@ -1077,7 +1071,11 @@ EXPORT int32_t fastpath_engine_replay_slice(
     FastReplayRecord *out_records, int32_t max_out
 ) {
     if (!eng || to_seq < from_seq || max_out <= 0 || !out_records) return 0;
-    if (!replay_clamp(eng, &from_seq, &to_seq)) return 0;
+    MD_LOCK(&eng->lock);
+    if (!replay_clamp(eng, &from_seq, &to_seq)) {
+        MD_UNLOCK(&eng->lock);
+        return 0;
+    }
     int32_t count = 0;
     int filter_sym = (symbol != NULL && symbol[0] != '\0' && strcmp(symbol, "ALL") != 0);
     for (uint64_t s = from_seq; ; ++s) {
@@ -1085,6 +1083,7 @@ EXPORT int32_t fastpath_engine_replay_slice(
         uint32_t slot = (uint32_t)(s & REPLAY_RING_MASK);
         FastReplayRecord *rec = &eng->replay_ring[slot];
         if (rec->is_valid && rec->seq == s) {
+            MD_FENCE_ACQUIRE();
             FastReplayRecord snap = *rec;
             if (snap.is_valid && snap.seq == s) {
                 if (!filter_sym || strcmp(snap.symbol, symbol) == 0) {
@@ -1095,6 +1094,7 @@ EXPORT int32_t fastpath_engine_replay_slice(
         }
         if (s == to_seq) break;                      /* terminates even when to_seq == UINT64_MAX */
     }
+    MD_UNLOCK(&eng->lock);
     return count;
 }
 
@@ -1104,7 +1104,11 @@ EXPORT int32_t fastpath_engine_replay_binary_slice(
 ) {
     int32_t frame_len = (int32_t)sizeof(FastBinTickFrame); // 92 bytes
     if (!eng || to_seq < from_seq || max_bytes < frame_len || !out_bytes) return 0;
-    if (!replay_clamp(eng, &from_seq, &to_seq)) return 0;
+    MD_LOCK(&eng->lock);
+    if (!replay_clamp(eng, &from_seq, &to_seq)) {
+        MD_UNLOCK(&eng->lock);
+        return 0;
+    }
     int32_t frames_written = 0;
     int32_t offset = 0;
     int filter_sym = (symbol != NULL && symbol[0] != '\0' && strcmp(symbol, "ALL") != 0);
@@ -1113,6 +1117,7 @@ EXPORT int32_t fastpath_engine_replay_binary_slice(
         uint32_t slot = (uint32_t)(s & REPLAY_RING_MASK);
         FastReplayRecord *rec = &eng->replay_ring[slot];
         if (rec->is_valid && rec->seq == s) {
+            MD_FENCE_ACQUIRE();
             if (!filter_sym || strcmp(rec->symbol, symbol) == 0) {
                 FastBinTickFrame *frame = (FastBinTickFrame *)(out_bytes + offset);
                 frame->magic[0] = 'M';
@@ -1144,6 +1149,7 @@ EXPORT int32_t fastpath_engine_replay_binary_slice(
         }
         if (s == to_seq) break;
     }
+    MD_UNLOCK(&eng->lock);
     return frames_written;
 }
 
@@ -1151,18 +1157,22 @@ EXPORT void fastpath_engine_replay_stats(
     FastEngine *eng, uint64_t *out_min_seq, uint64_t *out_max_seq, uint64_t *out_total_recorded, int32_t *out_capacity
 ) {
     if (!eng) return;
+    MD_LOCK(&eng->lock);
     if (out_min_seq) *out_min_seq = eng->replay_min_seq;
     if (out_max_seq) *out_max_seq = eng->replay_max_seq;
     if (out_total_recorded) *out_total_recorded = eng->replay_total_recorded;
     if (out_capacity) *out_capacity = REPLAY_RING_SIZE;
+    MD_UNLOCK(&eng->lock);
 }
 
 EXPORT void fastpath_engine_replay_clear(FastEngine *eng) {
     if (!eng) return;
+    MD_LOCK(&eng->lock);
     memset(eng->replay_ring, 0, sizeof(eng->replay_ring));
     eng->replay_min_seq = 0;
     eng->replay_max_seq = 0;
     eng->replay_total_recorded = 0;
+    MD_UNLOCK(&eng->lock);
 }
 
 // ---------------------------------------------------------------------------
@@ -1335,30 +1345,44 @@ EXPORT void fastpath_replay_record(
     double price, double size, double bid, double ask, double bid_size, double ask_size,
     uint8_t status, uint8_t is_crossed, double exchange_ts, double ingest_ts, double broadcast_ts, double engine_us
 ) {
+    MD_LOCK(&g_lifecycle_lock);
     fastpath_engine_replay_record(
         get_default_engine(), seq, symbol, source, event_type, price, size, bid, ask, bid_size, ask_size,
         status, is_crossed, exchange_ts, ingest_ts, broadcast_ts, engine_us);
+    MD_UNLOCK(&g_lifecycle_lock);
 }
 
 EXPORT int32_t fastpath_replay_slice(
     uint64_t from_seq, uint64_t to_seq, const char *symbol, FastReplayRecord *out_records, int32_t max_out
 ) {
-    return fastpath_engine_replay_slice(get_default_engine(), from_seq, to_seq, symbol, out_records, max_out);
+    MD_LOCK(&g_lifecycle_lock);
+    int32_t r = fastpath_engine_replay_slice(get_default_engine(), from_seq, to_seq, symbol, out_records, max_out);
+    MD_UNLOCK(&g_lifecycle_lock);
+    return r;
 }
 
 EXPORT int32_t fastpath_replay_binary_slice(
     uint64_t from_seq, uint64_t to_seq, const char *symbol, uint8_t *out_bytes, int32_t max_bytes
 ) {
-    return fastpath_engine_replay_binary_slice(get_default_engine(), from_seq, to_seq, symbol, out_bytes, max_bytes);
+    MD_LOCK(&g_lifecycle_lock);
+    int32_t r = fastpath_engine_replay_binary_slice(get_default_engine(), from_seq, to_seq, symbol, out_bytes, max_bytes);
+    MD_UNLOCK(&g_lifecycle_lock);
+    return r;
 }
 
 EXPORT void fastpath_replay_stats(
     uint64_t *out_min_seq, uint64_t *out_max_seq, uint64_t *out_total_recorded, int32_t *out_capacity
 ) {
+    MD_LOCK(&g_lifecycle_lock);
     fastpath_engine_replay_stats(get_default_engine(), out_min_seq, out_max_seq, out_total_recorded, out_capacity);
+    MD_UNLOCK(&g_lifecycle_lock);
 }
 
-EXPORT void fastpath_replay_clear(void) { fastpath_engine_replay_clear(get_default_engine()); }
+EXPORT void fastpath_replay_clear(void) {
+    MD_LOCK(&g_lifecycle_lock);
+    fastpath_engine_replay_clear(get_default_engine());
+    MD_UNLOCK(&g_lifecycle_lock);
+}
 
 // ---------------------------------------------------------------------------
 // Native Zero-Copy Shared Memory (SHM) Hot-Path Routines (Spec §18, Phase 1)
@@ -1915,6 +1939,12 @@ static int32_t sbe_stream_impl(
 
         // 4. Zero-Copy Shared Memory Write
         if (shm_buffer && shm_slot_count > 0 && status != STATUS_INVALID) {
+            char safe_sym[17];
+            char safe_src[17];
+            memcpy(safe_sym, p->symbol, 16);
+            safe_sym[16] = '\0';
+            memcpy(safe_src, p->source, 16);
+            safe_src[16] = '\0';
             if (memcmp(shm_buffer, "MDRP", 4) == 0) {
                 uint8_t present = 0;
                 if (!isnan(p->price)) present |= SHM3_PRESENT_PRICE;
@@ -1926,7 +1956,7 @@ static int32_t sbe_stream_impl(
                 size_t total_buf_len = 128u + (size_t)shm_slot_count * 128u;
                 fastpath_shm_write_tick_v3(
                     shm_buffer, total_buf_len, shm_slot_count, p->seq,
-                    p->symbol, p->source,
+                    safe_sym, safe_src,
                     p->price, p->size, p->bid, p->ask, p->bid_size, p->ask_size,
                     (uint8_t)(status + 1), p->is_crossed, present,
                     p->exchange_ts, p->ingest_ts, p->broadcast_ts, p->engine_us
@@ -1936,8 +1966,8 @@ static int32_t sbe_stream_impl(
                     shm_buffer,
                     shm_slot_count,
                     p->seq,
-                    p->symbol,
-                    p->source,
+                    safe_sym,
+                    safe_src,
                     p->price,
                     p->size,
                     p->bid,
@@ -1961,11 +1991,16 @@ static int32_t sbe_stream_impl(
 
 EXPORT int32_t fastpath_process_sbe_stream(const uint8_t *sbe_buffer, int32_t count, FastResult *out_results,
                                            uint8_t *shm_buffer, uint32_t shm_slot_count) {
+    MD_LOCK(&g_lifecycle_lock);
     FastEngine *e = get_default_engine();
-    if (!e) return 0;
+    if (!e) {
+        MD_UNLOCK(&g_lifecycle_lock);
+        return 0;
+    }
     MD_LOCK(&e->lock);
     int32_t r = sbe_stream_impl(sbe_buffer, count, out_results, shm_buffer, shm_slot_count);
     MD_UNLOCK(&e->lock);
+    MD_UNLOCK(&g_lifecycle_lock);
     return r;
 }
 /* Bounds-checked variants: the caller states how big its buffers really are. */

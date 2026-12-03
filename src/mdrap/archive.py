@@ -7,13 +7,17 @@ partitioned by date and source.
 """
 
 import json
+import logging
 import os
 import re
 import time
 import warnings
 from typing import Iterator, Optional, Any
 
+from ._durability import fsync_fd
 from .models import RawEvent
+
+logger = logging.getLogger(__name__)
 
 __stability__ = "stable"
 
@@ -107,9 +111,11 @@ class RawArchive:
                 handle.write(line + "\n")
             handle.flush()
             try:
-                os.fsync(handle.fileno())
-            except OSError:
-                pass
+                fsync_fd(handle.fileno())
+            except OSError as exc:
+                self.fsync_errors = getattr(self, "fsync_errors", 0) + 1
+                logger.warning("RawArchive fsync failed on %s: %s", file_path, exc)
+                raise
 
         # Close stale file handles across date boundaries to prevent FD leak (OPS-03)
         if len(self._file_handles) > 16:

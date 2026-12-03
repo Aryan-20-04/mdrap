@@ -100,7 +100,9 @@ class QualityGateRunner:
     def _save_gate_summary(self) -> None:
         summary_path = _ARTIFACT_DIR / "GATE_EXECUTION_SUMMARY.json"
         summary_path.write_text(
-            json.dumps(self.gate_results, indent=2), encoding="utf-8"
+            json.dumps(self.gate_results, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
         )
 
 
@@ -126,33 +128,57 @@ def gate_native_compilation():
     if res.returncode != 0:
         raise RuntimeError("Native fastpath build failed")
 
-    # Record BUILD_RESULTS.json
-    dll_path = _REPO_ROOT / "src" / "mdrap" / "_fastpath_native.dll"
-    exe_path = _REPO_ROOT / "src" / "mdrap" / "mdrap-core.exe"
-    pyd_files = list((_REPO_ROOT / "src" / "mdrap").glob("_fastpath_c*.pyd"))
+    # Record BUILD_RESULTS.json (cross-platform native library & C-extension filenames)
+    src_pkg = _REPO_ROOT / "src" / "mdrap"
+    if sys.platform == "win32":
+        lib_name, exe_name, ext_glob = (
+            "_fastpath_native.dll",
+            "mdrap-core.exe",
+            "_fastpath_c*.pyd",
+        )
+    elif sys.platform == "darwin":
+        lib_name = (
+            "_fastpath_native.dylib"
+            if (src_pkg / "_fastpath_native.dylib").exists()
+            else "_fastpath_native.so"
+        )
+        exe_name, ext_glob = "mdrap-core", "_fastpath_c*.so"
+    else:
+        lib_name, exe_name, ext_glob = (
+            "_fastpath_native.so",
+            "mdrap-core",
+            "_fastpath_c*.so",
+        )
+
+    lib_path = src_pkg / lib_name
+    exe_path = src_pkg / exe_name
+    c_ext_files = list(src_pkg.glob(ext_glob))
 
     build_info = {
         "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "platform": sys.platform,
         "status": "SUCCESS",
         "targets": {
-            "dll": {
-                "path": str(dll_path.relative_to(_REPO_ROOT)),
-                "exists": dll_path.exists(),
-                "size_bytes": dll_path.stat().st_size if dll_path.exists() else 0,
+            "native_lib": {
+                "path": str(lib_path.relative_to(_REPO_ROOT)),
+                "exists": lib_path.exists(),
+                "size_bytes": lib_path.stat().st_size if lib_path.exists() else 0,
             },
             "core_exe": {
                 "path": str(exe_path.relative_to(_REPO_ROOT)),
                 "exists": exe_path.exists(),
                 "size_bytes": exe_path.stat().st_size if exe_path.exists() else 0,
             },
-            "pyd_extension": {
-                "files": [str(p.name) for p in pyd_files],
-                "count": len(pyd_files),
+            "c_extension": {
+                "files": [str(p.name) for p in c_ext_files],
+                "count": len(c_ext_files),
             },
         },
     }
     build_results_file = _ARTIFACT_DIR / "BUILD_RESULTS.json"
-    build_results_file.write_text(json.dumps(build_info, indent=2), encoding="utf-8")
+    build_results_file.write_text(
+        json.dumps(build_info, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
 
 
 def parse_junit_xml(xml_path: Path) -> dict[str, int]:
@@ -469,7 +495,9 @@ def gate_dependency_vulnerability_scan():
         _ARTIFACT_DIR / f".DEPENDENCY_AUDIT.stage.{os.getpid()}.{time.time_ns()}.tmp"
     )
     try:
-        stage_json.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        stage_json.write_text(
+            json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
         os.replace(stage_json, audit_json)
     finally:
         if stage_json.exists():
@@ -596,7 +624,9 @@ def consolidate_test_results():
     }
 
     test_results_path = _ARTIFACT_DIR / "TEST_RESULTS.json"
-    test_results_path.write_text(json.dumps(result_data, indent=2), encoding="utf-8")
+    test_results_path.write_text(
+        json.dumps(result_data, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
 
     # NOTE: audit/claims_manifest.json is written ONLY by scripts/gen_claims.py.
     # This runner used to rewrite it with a different schema, a short/unvalidated

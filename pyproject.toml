@@ -130,6 +130,7 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.cmdclass]
 build_py = "mdrap_build.CleanBuildPy"
+build_ext = "mdrap_build.FastpathBuildExt"
 
 [tool.setuptools.dynamic]
 version = {attr = "mdrap._version.__version__"}
@@ -143,9 +144,6 @@ version = {attr = "mdrap._version.__version__"}
     "py.typed",
     "*.pyi",
 ]
-
-[tool.setuptools.exclude-package-data]
-"*" = ["*.dll", "*.so", "*.dylib", "*.pyd"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -180,6 +178,12 @@ ignore = [
     "F405",  # Undefined from star imports
     "F401",  # Unused imports in package shims and interfaces
 ]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E402"]
+"scripts/**" = ["E402"]
+"tools/**" = ["E402"]
+"benchmarks/**" = ["E402"]
 
 
 [tool.mypy]

@@ -29,6 +29,16 @@ __stability__ = "beta"
 logger = logging.getLogger("mdrap.client")
 
 
+def _validate_http_url(url: str) -> urllib.parse.ParseResult:
+    """Ensure client HTTP requests only target http/https schemes."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        raise ValueError(
+            f"Unsupported URL scheme {parsed.scheme!r}; only http and https are allowed"
+        )
+    return parsed
+
+
 def _safe_float(val: Any, default: float = 0.0) -> float:
     """Safely convert value to finite float without raising or accepting NaN/inf."""
     if val is None:
@@ -483,11 +493,12 @@ class MDRAPClient:
             data = json.dumps(json_body).encode("utf-8")
             headers["Content-Type"] = "application/json"
 
+        _validate_http_url(url)
         req = urllib.request.Request(
             url, data=data, headers=headers, method=method.upper()
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # nosec B310
                 raw = resp.read().decode("utf-8")
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as exc:
@@ -1232,12 +1243,13 @@ class AsyncClient:
         self, method: str, path: str, payload: Optional[Any] = None
     ) -> Dict[str, Any]:
         url = f"{self.base_url}{path}"
+        _validate_http_url(url)
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         req = urllib.request.Request(
             url, data=data, headers=self._headers(), method=method
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # nosec B310
                 raw_bytes = resp.read()
                 if not raw_bytes:
                     return {}

@@ -630,7 +630,16 @@ class ColumnarStore:
             escaped_clean = sym_clean.replace("'", "''")
             where_clause = f"WHERE (instrument_id = '{escaped_sym}' OR instrument_id = '{escaped_clean}')"
 
+        _ALLOWED_PARTITION_COLS = frozenset(
+            {"instrument_id", "date", "source", "event_type", "quality_status"}
+        )
         if partition_by:
+            invalid_cols = [c for c in partition_by if c not in _ALLOWED_PARTITION_COLS]
+            if invalid_cols:
+                raise ValueError(
+                    f"Unsupported partition_by columns: {invalid_cols!r}. "
+                    f"Allowed: {sorted(_ALLOWED_PARTITION_COLS)}"
+                )
             os.makedirs(abs_out, exist_ok=True)
             cols = ", ".join(partition_by)
             select_cols = (

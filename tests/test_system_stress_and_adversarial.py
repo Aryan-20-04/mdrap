@@ -484,18 +484,6 @@ class TestAdversarialSystemStress:
             if ask is not None:
                 assert math.isfinite(ask) and ask > 0
 
-    def test_stresstest_adversarial_fuzzing_engine(self):
-        """Test the built-in 10,000 event adversarial fuzzing harness."""
-        if stress_adversarial_fuzzing is None:
-            pytest.skip("stresstest module pruned")
-        res = stress_adversarial_fuzzing(num_events=5000)
-        assert res["events_injected"] == 5000
-        assert res["zero_crashes"] is True
-        assert res["clean_survived"] is True
-        assert res["quarantined_count"] > 0
-        assert res["throughput_eps"] > 1000.0
-        assert res["latencies_us"]["p50"] > 0.0
-
     def test_quality_engine_welford_stats_under_nan_inf(self):
         """Verify Welford online algorithm does not produce negative variance on NaNs."""
         stats = _RollingStats(window=50)
@@ -529,32 +517,6 @@ class TestAdversarialSystemStress:
         ev_nan.quality_status = QualityStatus.INVALID
         qe._mark(ev_nan, QualityStatus.SUSPICIOUS, Reason.PRICE_ANOMALY)
         assert ev_nan.quality_status == QualityStatus.INVALID
-
-    def test_order_flow_tracker_adversarial(self):
-        """Verify OrderFlowTracker handles NaN, Inf, and negatives without crashing."""
-        if OrderFlowTracker is None:
-            pytest.skip("flow_tracker pruned in read-only core")
-        tracker = OrderFlowTracker(symbol="AAPL")
-
-        # Ingest pathological trades
-        tracker.observe_trade(price=float("nan"), size=100.0, timestamp=1000.0)
-        tracker.observe_trade(price=float("inf"), size=100.0, timestamp=1001.0)
-        tracker.observe_trade(price=-150.0, size=100.0, timestamp=1002.0)
-        tracker.observe_trade(price=150.0, size=float("nan"), timestamp=1003.0)
-        tracker.observe_trade(price=150.0, size=-50.0, timestamp=1004.0)
-        tracker.observe_trade(price=0.0, size=100.0, timestamp=1005.0)
-
-        # Ingest valid trades
-        tracker.observe_trade(
-            price=150.0, size=100.0, timestamp=1006.0, bid=149.9, ask=150.1
-        )
-
-        # Invariants: CVD, CND, volume must remain finite real numbers
-        assert math.isfinite(tracker.total_volume)
-        assert math.isfinite(tracker.total_notional)
-        assert math.isfinite(tracker.cumulative_volume_delta)
-        assert math.isfinite(tracker.cumulative_notional_delta)
-        assert tracker.total_volume == 100.0  # Only valid trade counted
 
     def test_tca_engine_adversarial(self):
         """Verify TCAEngine handles NaN, Inf, and negative prices/shares."""
@@ -734,19 +696,3 @@ class TestAdversarialSystemStress:
         assert res_valid.best_bid == 149.95
         assert res_valid.best_ask == 150.05
         assert res_valid.is_crossed is False
-
-    def test_l3_mbo_adversarial(self):
-        """Verify L3 MBO queue priority handles zero/negative modifications safely."""
-        if OrderBookMBO is None:
-            pytest.skip("mbo pruned in read-only core")
-        book = OrderBookMBO(instrument_id="AAPL")
-        book.order_add("O1", "BUY", 150.0, 100.0)
-        book.order_add("O2", "BUY", 150.0, 200.0)
-
-        # Modify with negative size or zero size
-        book.order_modify("O1", new_size=0.0)
-        assert "O1" not in book.orders  # 0 size should cancel/delete order
-
-        # Modifying non-existent order
-        pos = book.get_queue_position("O_NONEXISTENT")
-        assert pos is None

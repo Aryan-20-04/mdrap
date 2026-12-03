@@ -24,6 +24,7 @@ from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from typing import Any
 
+from ._durability import fsync_fd
 from .config_loader import compute_config_hash, find_config_path
 from .fastpath import HAS_FASTPATH
 from .fastpath import is_available as is_native_fastpath_available
@@ -430,7 +431,7 @@ def doctor(verbose: bool = True, as_json: bool = False) -> dict[str, Any]:
             for _ in range(5):  # Write 5MB with fsync
                 f.write(data)
                 f.flush()
-                os.fsync(f.fileno())
+                fsync_fd(f.fileno())
         t_elapsed = time.perf_counter() - t0
         shutil.rmtree(tmp_dir, ignore_errors=True)
         if t_elapsed > 0:

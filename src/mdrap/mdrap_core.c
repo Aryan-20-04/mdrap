@@ -101,8 +101,10 @@ static void handle_sigint(int sig) {
 
 #if defined(_MSC_VER)
   #include <intrin.h>
-  #include <immintrin.h>
-  #define HAS_X86_INTRINSICS 1
+  #if defined(_M_X64) || defined(_M_AMD64) || defined(_M_IX86)
+    #include <immintrin.h>
+    #define HAS_X86_INTRINSICS 1
+  #endif
 #elif defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
   #include <x86intrin.h>
   #include <immintrin.h>
@@ -236,7 +238,64 @@ typedef struct {
 #endif
 } ShmContext;
 
+static int md_normalize_shm_name(const char *raw, char *out, size_t out_sz) {
+    if (!out || out_sz < 32) return -1;
+    if (!raw || raw[0] == '\0') {
+        snprintf(out, out_sz, "%s", DEFAULT_SHM_NAME);
+        return 0;
+    }
+    while (*raw == '/') ++raw;
+    size_t raw_len = md_strnlen(raw, 256);
+    if (raw_len == 0 ||
+        (raw_len == 1 && raw[0] == '.') ||
+        (raw_len == 2 && raw[0] == '.' && raw[1] == '.')) {
+        return -1;
+    }
+    int all_safe = (raw_len <= 29);
+    for (size_t i = 0; i < raw_len; ++i) {
+        unsigned char c = (unsigned char)raw[i];
+        if (c == '/' || c == '\\' || c == '\0') return -1;
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+              (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-')) {
+            all_safe = 0;
+        }
+    }
+    if (all_safe) {
+        memcpy(out, raw, raw_len);
+        out[raw_len] = '\0';
+        return 0;
+    }
+    /* Bound to <= 29 chars so '/' + name + NUL fits within macOS 31-byte PSHMNAMLEN. */
+    char prefix[13];
+    size_t plen = 0;
+    for (size_t i = 0; i < raw_len && plen < 12; ++i) {
+        unsigned char c = (unsigned char)raw[i];
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+            (c >= '0' && c <= '9') || c == '_') {
+            prefix[plen++] = (char)c;
+        }
+    }
+    while (plen > 0 && prefix[plen - 1] == '_') --plen;
+    if (plen == 0) {
+        memcpy(prefix, "shm", 3);
+        plen = 3;
+    }
+    prefix[plen] = '\0';
+    uint64_t h = 14695981039346656037ULL;
+    for (size_t i = 0; i < raw_len; ++i) {
+        h ^= (uint64_t)(unsigned char)raw[i];
+        h *= 1099511628211ULL;
+    }
+    h = mix64(h);
+    snprintf(out, out_sz, "%s_%016llx", prefix, (unsigned long long)h);
+    return 0;
+}
+
 static int shm_init(ShmContext *ctx, const char *name, uint32_t slot_count) {
+    char norm_name[64];
+    if (md_normalize_shm_name(name, norm_name, sizeof(norm_name)) != 0) {
+        return -1;
+    }
     memset(ctx, 0, sizeof(*ctx));
     ctx->slot_count = slot_count;
     ctx->mask = slot_count - 1;
@@ -244,7 +303,7 @@ static int shm_init(ShmContext *ctx, const char *name, uint32_t slot_count) {
 
 #ifdef _WIN32
     char map_name[256];
-    snprintf(map_name, sizeof(map_name), "Local\\%s", name);
+    snprintf(map_name, sizeof(map_name), "Local\\%s", norm_name);
     SECURITY_ATTRIBUTES sa;
     memset(&sa, 0, sizeof(sa));
     sa.nLength = sizeof(sa);
@@ -257,9 +316,10 @@ static int shm_init(ShmContext *ctx, const char *name, uint32_t slot_count) {
     ctx->base_ptr = MapViewOfFile(ctx->h_map, FILE_MAP_ALL_ACCESS, 0, 0, ctx->total_size);
     if (!ctx->base_ptr) return -1;
 #else
-    snprintf(ctx->name, sizeof(ctx->name), "/%s", name);
+    snprintf(ctx->name, sizeof(ctx->name), "/%s", norm_name);
     ctx->fd = shm_open(ctx->name, O_CREAT | O_RDWR, 0600);
     if (ctx->fd < 0) return -1;
+    (void)fchmod(ctx->fd, 0600);
     if (ftruncate(ctx->fd, ctx->total_size) != 0) {
         close(ctx->fd);
         return -1;
@@ -271,9 +331,22 @@ static int shm_init(ShmContext *ctx, const char *name, uint32_t slot_count) {
     }
 #endif
 
-    /* Format Line 1 header */
+    /* Format Line 2 header and initialize all slots UNCOMMITTED BEFORE exposing magic/epoch_id */
+    memset(ctx->base_ptr, 0, HEADER_BYTES);
+    CoreShmHeader2 *h2 = (CoreShmHeader2 *)((uint8_t *)ctx->base_ptr + 64);
+    h2->heartbeat_ts = now_seconds();
+    h2->dropped_ticks = 0;
+    memset(h2->pad48, 0, sizeof(h2->pad48));
+
+    uint8_t *slot_base = (uint8_t *)ctx->base_ptr + HEADER_BYTES;
+    for (uint32_t i = 0; i < slot_count; ++i) {
+        CoreShmSlot *s = (CoreShmSlot *)(slot_base + (size_t)i * SLOT_STRIDE);
+        s->commit_seq = UNCOMMITTED_SEQ;
+    }
+    MD_FENCE_RELEASE();
+
+    /* Publish Line 1 header with magic written last after release barrier */
     CoreShmHeader1 *h1 = (CoreShmHeader1 *)ctx->base_ptr;
-    memcpy(h1->magic, "MDRP", 4);
     h1->version = 3;
     h1->slot_size = SLOT_STRIDE;
     h1->slot_count = slot_count;
@@ -281,20 +354,8 @@ static int shm_init(ShmContext *ctx, const char *name, uint32_t slot_count) {
     h1->epoch_id = random_u64();
     h1->head_seq = 0;
     memset(h1->pad32, 0, sizeof(h1->pad32));
-
-    /* Format Line 2 header */
-    CoreShmHeader2 *h2 = (CoreShmHeader2 *)((uint8_t *)ctx->base_ptr + 64);
-    h2->heartbeat_ts = now_seconds();
-    h2->dropped_ticks = 0;
-    memset(h2->pad48, 0, sizeof(h2->pad48));
-
-    /* Initialize all slots to UNCOMMITTED */
-    uint8_t *slot_base = (uint8_t *)ctx->base_ptr + HEADER_BYTES;
-    for (uint32_t i = 0; i < slot_count; ++i) {
-        CoreShmSlot *s = (CoreShmSlot *)(slot_base + (size_t)i * SLOT_STRIDE);
-        s->commit_seq = UNCOMMITTED_SEQ;
-    }
-
+    MD_FENCE_RELEASE();
+    memcpy(h1->magic, "MDRP", 4);
     MD_FENCE_RELEASE();
     return 0;
 }

@@ -17,6 +17,7 @@ import math
 import os
 import sys
 import threading
+import warnings
 from typing import Any
 
 from .models import CanonicalEvent, EventType, QualityStatus, Reason
@@ -862,9 +863,7 @@ def _load_native_lib():
 
             return lib
         except Exception as e:
-            print(
-                f"[fastpath] Warning: Failed to load {dll_path}: {e}", file=sys.stderr
-            )
+            logger.warning("[fastpath] Failed to load %s: %s", dll_path, e)
             return None
     return None
 
@@ -876,6 +875,16 @@ if _NATIVE_LIB is not None:
     if hasattr(_NATIVE_LIB, "fastpath_get_compiled_max_instruments"):
         COMPILED_MAX_INSTRUMENTS = _NATIVE_LIB.fastpath_get_compiled_max_instruments()
 HAS_FASTPATH: bool = bool(_NATIVE_LIB is not None)
+FALLBACK_REASON: str | None = None
+if not HAS_FASTPATH and _C_EXT is None:
+    if _is_fastpath_disabled():
+        FALLBACK_REASON = "MDRAP_DISABLE_FASTPATH is set"
+    else:
+        FALLBACK_REASON = (
+            "Native C fastpath extension unavailable; using pure-Python fallback. "
+            "Install a prebuilt native wheel, run `mdrap doctor`, or compile via `python build_fastpath.py`."
+        )
+        warnings.warn(FALLBACK_REASON, UserWarning, stacklevel=2)
 _FAST_EVAL = _NATIVE_LIB.fastpath_eval_fast if _NATIVE_LIB else None
 _ENGINE_FAST_EVAL = (
     _NATIVE_LIB.fastpath_engine_eval_fast

@@ -1,6 +1,7 @@
 include README.md
 include LICENSE
 include pyproject.toml
+include setup.py
 
 include src/mdrap_build.py
 recursive-include src/mdrap *.py *.c *.h *.def *.pyi py.typed

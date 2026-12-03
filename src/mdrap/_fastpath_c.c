@@ -54,15 +54,25 @@ static void yield_during_engine_close(void) {
 #endif
 }
 
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && !defined(__clang__)
   #include <intrin.h>
-  static inline uint64_t md_spsc_load_acq(volatile const uint64_t *p) {
-      uint64_t v = *p;
-      _ReadWriteBarrier();
-      return v;
-  }
-  #define SPSC_LOAD_ACQ(p)       md_spsc_load_acq((volatile const uint64_t *)(p))
-  #define SPSC_STORE_REL(p, v)   do { _ReadWriteBarrier(); *(volatile uint64_t *)(p) = (uint64_t)(v); } while (0)
+  #if defined(_M_ARM64) || defined(_M_ARM64EC)
+    static inline uint64_t md_spsc_load_acq(volatile const uint64_t *p) {
+        uint64_t v = *p;
+        __dmb(_ARM64_BARRIER_ISH);
+        return v;
+    }
+    #define SPSC_LOAD_ACQ(p)       md_spsc_load_acq((volatile const uint64_t *)(p))
+    #define SPSC_STORE_REL(p, v)   do { __dmb(_ARM64_BARRIER_ISH); *(volatile uint64_t *)(p) = (uint64_t)(v); } while (0)
+  #else
+    static inline uint64_t md_spsc_load_acq(volatile const uint64_t *p) {
+        uint64_t v = *p;
+        _ReadWriteBarrier();
+        return v;
+    }
+    #define SPSC_LOAD_ACQ(p)       md_spsc_load_acq((volatile const uint64_t *)(p))
+    #define SPSC_STORE_REL(p, v)   do { _ReadWriteBarrier(); *(volatile uint64_t *)(p) = (uint64_t)(v); } while (0)
+  #endif
 #else
   #define SPSC_LOAD_ACQ(p)       __atomic_load_n((p), __ATOMIC_ACQUIRE)
   #define SPSC_STORE_REL(p, v)   __atomic_store_n((p), (v), __ATOMIC_RELEASE)
@@ -323,6 +333,10 @@ static PyObject *py_shm_read_slot_v3(PyObject *self, PyObject *const *args, Py_s
 
     uint32_t slot_count = (uint32_t)PyLong_AsUnsignedLong(args[1]);
     uint64_t target_seq = PyLong_AsUnsignedLongLong(args[2]);
+    if (PyErr_Occurred()) {
+        PyBuffer_Release(&view);
+        return NULL;
+    }
 
     ShmSlotV3 slot;
     int32_t rc = fastpath_shm_read_slot_v3((const uint8_t *)view.buf, (size_t)view.len, slot_count, target_seq, &slot);
@@ -441,6 +455,10 @@ static PyObject *py_shm_write_tick_v3(PyObject *self, PyObject *const *args, Py_
 
     uint32_t slot_count = (uint32_t)PyLong_AsUnsignedLong(args[1]);
     uint64_t seq = PyLong_AsUnsignedLongLong(args[2]);
+    if (PyErr_Occurred()) {
+        PyBuffer_Release(&view);
+        return NULL;
+    }
 
     const char *symbol = NULL;
     if (args[3] == Py_None) {
@@ -557,6 +575,11 @@ static PyObject *py_shm_head_v3(PyObject *self, PyObject *buf_obj) {
     if (PyObject_GetBuffer(buf_obj, &view, PyBUF_SIMPLE) != 0) {
         return NULL;
     }
+    if (view.len < 64 || (((uintptr_t)view.buf & 7u) != 0u)) {
+        PyBuffer_Release(&view);
+        PyErr_SetString(PyExc_ValueError, "SHM buffer must be >= 64 bytes and 8-byte aligned");
+        return NULL;
+    }
     uint64_t head = fastpath_shm_head_v3((const uint8_t *)view.buf);
     PyBuffer_Release(&view);
     return PyLong_FromUnsignedLongLong(head);
@@ -566,6 +589,11 @@ static PyObject *py_shm_epoch_v3(PyObject *self, PyObject *buf_obj) {
     (void)self;
     Py_buffer view;
     if (PyObject_GetBuffer(buf_obj, &view, PyBUF_SIMPLE) != 0) {
+        return NULL;
+    }
+    if (view.len < 64 || (((uintptr_t)view.buf & 7u) != 0u)) {
+        PyBuffer_Release(&view);
+        PyErr_SetString(PyExc_ValueError, "SHM buffer must be >= 64 bytes and 8-byte aligned");
         return NULL;
     }
     uint64_t epoch = fastpath_shm_epoch_v3((const uint8_t *)view.buf);

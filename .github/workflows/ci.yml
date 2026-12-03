@@ -28,36 +28,48 @@ jobs:
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,audit]"
+          python -m pip install -e ".[dev,audit,api]" duckdb pyarrow uvicorn
           python -m pip install -e "./contrib[all]"
 
       - name: Compile C Native Accelerator
         run: python build_fastpath.py
 
+      - name: Assert Native Fastpath & SHM Capabilities Available
+        run: |
+          python -c "from mdrap.fastpath import HAS_FASTPATH, is_available; from mdrap.shm import HAS_SHM; assert HAS_SHM, 'HAS_SHM missing'; assert HAS_FASTPATH and is_available(), 'Native C fastpath missing'"
+
       - name: Code Formatting Check
         run: ruff format --check src/
 
       - name: Static Analysis & Linting
-        run: ruff check src/
+        run: |
+          ruff check src/
+          ruff check tests/ scripts/ tools/ benchmarks/ --select F821,F822,E722,E402
 
       - name: Verify Rules Single Source of Truth
         run: python tools/gen_reasons.py --check
 
-      - name: Verify Verifiable Documentation Claims
-        run: python scripts/gen_claims.py --check
+      - name: Verify Verifiable Documentation Claims & Emit Platform Summary
+        run: python scripts/gen_claims.py --check --emit-platform-summary artifacts/platform_summary.json
 
-      - name: Run Test Suite
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: platform-claims-${{ matrix.os }}-py${{ matrix.python-version }}
+          path: artifacts/platform_summary.json
+
+      - name: Run Full Core Test Suite
         run: python -m pytest tests/ -q --timeout=120 --tb=short
+
+      - name: Run Slow & Parity Matrix Suite
+        run: |
+          python -m pytest tests/ -m slow -q --timeout=180 --tb=short
+        continue-on-error: false
 
       - name: Run Test Suite (Pure Python Fallback Parity)
         env:
           MDRAP_DISABLE_FASTPATH: "1"
-        run: python -m pytest tests/test_fastpath.py tests/test_phase5_event_type_parity.py -q --tb=short
-
-      - name: Execute Full 9-Stage Quality Protocol
-        run: python scripts/check.py
-
-
+        run: python -m pytest tests/test_fastpath.py tests/test_phase5_event_type_parity.py tests/test_platform_hardening.py -q --tb=short
 
       - name: Verify Environment Diagnostics
         run: mdrap doctor --json

@@ -306,6 +306,32 @@ def _validate_counts_entry(
     return errors
 
 
+_OPTIONAL_MANIFEST_FIELDS = frozenset({"platform_counts"})
+
+
+def _validate_platform_counts(platform_counts: Any) -> list[str]:
+    if not isinstance(platform_counts, dict):
+        return [
+            "Field 'platform_counts' must be a JSON object mapping platform keys to count records"
+        ]
+    errors: list[str] = []
+    for plat, rec in sorted(platform_counts.items()):
+        if not isinstance(rec, dict):
+            errors.append(f"Field 'platform_counts.{plat}' must be a JSON object")
+            continue
+        failed_val = rec.get("failed", 0)
+        if not (_is_non_negative_int(failed_val) and failed_val == 0):
+            errors.append(
+                f"Field 'platform_counts.{plat}.failed' mismatch: observed {failed_val!r}, allowed 0"
+            )
+        passed_val = rec.get("passed")
+        if not _is_non_negative_int(passed_val):
+            errors.append(
+                f"Field 'platform_counts.{plat}.passed' invalid: observed {passed_val!r}, allowed non-negative integer"
+            )
+    return errors
+
+
 def compare_manifests(
     expected: dict[str, Any],
     existing: dict[str, Any],
@@ -318,12 +344,15 @@ def compare_manifests(
     if not isinstance(existing, dict):
         return ["Existing manifest root JSON value must be an object"]
 
-    expected_keys = set(expected.keys())
-    existing_keys = set(existing.keys())
+    expected_keys = set(expected.keys()) - _OPTIONAL_MANIFEST_FIELDS
+    existing_keys = set(existing.keys()) - _OPTIONAL_MANIFEST_FIELDS
     for missing in sorted(expected_keys - existing_keys):
         mismatches.append(f"Missing manifest field: {missing}")
     for extra in sorted(existing_keys - expected_keys):
         mismatches.append(f"Unexpected manifest field: {extra}")
+
+    if "platform_counts" in existing:
+        mismatches.extend(_validate_platform_counts(existing["platform_counts"]))
 
     generated_at = existing.get("generated_at")
     if not isinstance(generated_at, str) or not generated_at.strip():
@@ -397,6 +426,16 @@ def main():
         default=None,
         help="Optional path to claims_manifest.json (defaults to <repo-root>/audit/claims_manifest.json)",
     )
+    parser.add_argument(
+        "--emit-platform-summary",
+        default=None,
+        help="Optional output path to write a per-platform count summary JSON for CI artifact upload",
+    )
+    parser.add_argument(
+        "--merge-platform-reports",
+        default=None,
+        help="Optional directory of per-platform summary JSON files to fold into manifest['platform_counts']",
+    )
     args = parser.parse_args()
 
     if args.check and args.update:
@@ -432,13 +471,56 @@ def main():
         sys.exit(1)
 
     manifest = build_claims_manifest(__version__, commit, counts)
+    if args.merge_platform_reports and os.path.isdir(args.merge_platform_reports):
+        import glob
+
+        merged_plats: dict[str, Any] = {}
+        for p_file in sorted(
+            glob.glob(
+                os.path.join(args.merge_platform_reports, "**", "*.json"),
+                recursive=True,
+            )
+        ):
+            try:
+                with open(p_file, "r", encoding="utf-8") as pf:
+                    pdata = json.load(pf)
+                plat_key = pdata.get("platform_key")
+                plat_counts = pdata.get("test_counts")
+                if isinstance(plat_key, str) and isinstance(plat_counts, dict):
+                    merged_plats[plat_key] = plat_counts
+            except Exception as exc:
+                print(
+                    f"[WARN] Skipping malformed platform summary {p_file}: {exc}",
+                    file=sys.stderr,
+                )
+        if merged_plats:
+            manifest["platform_counts"] = merged_plats
+
+    if args.emit_platform_summary:
+        import platform as _plat
+
+        summary_dir = os.path.dirname(os.path.abspath(args.emit_platform_summary))
+        if summary_dir:
+            os.makedirs(summary_dir, exist_ok=True)
+        plat_payload = {
+            "platform_key": f"{sys.platform}-py{sys.version_info.major}.{sys.version_info.minor}-{_plat.machine()}",
+            "commit": commit,
+            "test_counts": manifest["test_counts"],
+        }
+        with open(
+            args.emit_platform_summary, "w", encoding="utf-8", newline="\n"
+        ) as sf:
+            json.dump(plat_payload, sf, indent=2)
+            sf.write("\n")
+
     rounded_baseline = (int(counts["passed"]) // 50) * 50
     claim_str = str(manifest["verified_claim"])
 
     if not args.check:
         os.makedirs(os.path.dirname(manifest_path), exist_ok=True)
-        with open(manifest_path, "w", encoding="utf-8") as f:
+        with open(manifest_path, "w", encoding="utf-8", newline="\n") as f:
             json.dump(manifest, f, indent=2)
+            f.write("\n")
         print(f"Saved claims manifest to: {manifest_path}")
     else:
         if not os.path.exists(manifest_path):
@@ -501,7 +583,7 @@ def main():
         )
     elif args.update:
         new_doc = re.sub(mode_a_pattern, rf"\g<1>{claim_str} \g<3>", doc_content)
-        with open(target_path, "w", encoding="utf-8") as f:
+        with open(target_path, "w", encoding="utf-8", newline="\n") as f:
             f.write(new_doc)
         print(f"Updated {os.path.basename(target_path)} Mode A row to: '{claim_str}'")
 

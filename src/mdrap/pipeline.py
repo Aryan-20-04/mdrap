@@ -38,6 +38,7 @@ import time
 import warnings
 from typing import Any, Callable, TYPE_CHECKING
 
+from ._durability import fsync_fd
 from .clock import Clock, SystemClock
 from .gateway import SchemaError, ingest, normalize
 from .metrics import RunMetrics
@@ -351,10 +352,7 @@ class Pipeline:
             self._journal_file.write(line + "\n")
             self._journal_file.flush()
             if self.durability_policy == "strict_fsync":
-                try:
-                    os.fsync(self._journal_file.fileno())
-                except (OSError, IOError):
-                    pass
+                fsync_fd(self._journal_file.fileno())
         except Exception as exc:
             self.journal_failures += 1
             self.is_degraded = True
@@ -1146,7 +1144,7 @@ class Pipeline:
                     + "\n"
                 )
             f.flush()
-            os.fsync(f.fileno())
+            fsync_fd(f.fileno())
 
     def flush(self, wait: bool = True):
         self._raise_if_writer_failed()
@@ -1191,9 +1189,15 @@ class Pipeline:
         if self._journal_file is not None:
             try:
                 self._journal_file.flush()
-                os.fsync(self._journal_file.fileno())
-            except (OSError, IOError):
-                pass
+                fsync_fd(self._journal_file.fileno())
+            except OSError as exc:
+                self.journal_failures += 1
+                self.is_degraded = True
+                logger.error("[pipeline] Journal fsync failed on flush: %s", exc)
+                if self.durability_policy in ("fail_closed", "strict_fsync"):
+                    raise JournalWriteError(
+                        f"Journal flush fsync failed: {exc}"
+                    ) from exc
 
         if wait and self._async_writer_enabled and hasattr(self, "_write_queue"):
             with self._write_queue.all_tasks_done:

@@ -305,51 +305,6 @@ def test_2_5_itch_late_join_quarantine_e_and_record_c():
 
 
 # ---------------------------------------------------------------------------
-# Task 2.6: TCP Gateway Non-Blocking Broadcast Fan-Out
-# ---------------------------------------------------------------------------
-@pytest.mark.asyncio
-async def test_2_6_tcp_gateway_non_blocking_broadcast_and_queue_isolation():
-    """Slow client with full bounded queue does not block broadcast to fast clients."""
-    if TCPGatewayServer is None:
-        pytest.skip("TCPGatewayServer pruned in read-only core")
-    server = TCPGatewayServer(port=0, require_auth=False)
-    server.client_queue_size = 2  # Tiny queue to easily simulate overflow
-    server.running = True
-
-    writer_fast = mock.AsyncMock(spec=asyncio.StreamWriter)
-    writer_fast.drain = mock.AsyncMock()
-    writer_slow = mock.AsyncMock(spec=asyncio.StreamWriter)
-    writer_slow.drain = mock.AsyncMock()
-
-    # Attach queues
-    q_fast = asyncio.Queue(maxsize=server.client_queue_size)
-    q_slow = asyncio.Queue(maxsize=server.client_queue_size)
-    server.clients.add(writer_fast)
-    server.clients.add(writer_slow)
-    server._client_queues[writer_fast] = q_fast
-    server._client_queues[writer_slow] = q_slow
-
-    # Pre-fill slow client queue to capacity
-    q_slow.put_nowait(b"msg1\n")
-    q_slow.put_nowait(b"msg2\n")
-
-    # Broadcast message: must NOT raise, must complete in sub-millisecond
-    t0 = time.perf_counter()
-    await server.broadcast({"type": "tick", "price": 100.0})
-    elapsed = time.perf_counter() - t0
-
-    assert elapsed < 0.05, f"Broadcast took too long: {elapsed:.4f}s"
-    # Fast client received message in queue
-    assert q_fast.qsize() == 1
-    # Slow client overflowed and was evicted
-    assert server._stats["dropped"] >= 1
-    assert writer_slow not in server.clients
-    assert writer_fast in server.clients
-
-    await server.stop()
-
-
-# ---------------------------------------------------------------------------
 # Task 2.7: Journal Crash Recovery with CRC32 & Torn Tail Truncation
 # ---------------------------------------------------------------------------
 def test_2_7_journal_crc32_and_torn_tail_crash_recovery():

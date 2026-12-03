@@ -10,6 +10,7 @@ Verifies identical semantic behavior across Python, C++, Java, and Rust SDKs:
 import os
 import struct
 import subprocess
+import sys
 import pytest
 
 

@@ -97,27 +97,31 @@ def test_config_loader_missing_tomli_fallback_when_no_config():
             assert cfg["defaults"]["staleness_threshold_s"] == 0.05
 
 
+def _count_open_handles_or_fds() -> int:
+    """Count open OS handles (Windows) or open file descriptors (Linux / macOS)."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.windll.kernel32
+        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        h_process = kernel32.GetCurrentProcess()
+        h_count = wintypes.DWORD()
+        kernel32.GetProcessHandleCount.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        kernel32.GetProcessHandleCount(h_process, ctypes.byref(h_count))
+        return int(h_count.value)
+    if os.path.isdir("/proc/self/fd"):
+        return len(os.listdir("/proc/self/fd"))
+    if os.path.isdir("/dev/fd"):
+        return len(os.listdir("/dev/fd"))
+    raise AssertionError(f"Unsupported OS descriptor inspection on {sys.platform}")
+
+
 def test_shm_reader_zero_handle_leak_windows():
-    """Verify that SHMReader attach/read/detach cycles leak zero OS handles on Windows."""
-    if sys.platform != "win32":
-        pytest.skip("Windows-specific handle count test")
-
-    import ctypes
-    from ctypes import wintypes
-
-    kernel32 = ctypes.windll.kernel32
-    kernel32.GetCurrentProcess.restype = ctypes.c_void_p
-    hProcess = kernel32.GetCurrentProcess()
-    h_count = wintypes.DWORD()
-    kernel32.GetProcessHandleCount.argtypes = [
-        ctypes.c_void_p,
-        ctypes.POINTER(wintypes.DWORD),
-    ]
-
-    def get_handles() -> int:
-        kernel32.GetProcessHandleCount(hProcess, ctypes.byref(h_count))
-        return h_count.value
-
+    """Verify that SHMReader attach/read/detach cycles leak zero OS handles or file descriptors."""
     shm_name = "test_handle_leak_v608"
     writer = SHMWriter(name=shm_name, slot_count=64)
     writer.write_tick(seq=1, symbol="BTC/USD", source="BIN", price=50000.0, size=1.0)
@@ -130,19 +134,19 @@ def test_shm_reader_zero_handle_leak_windows():
     import gc
 
     gc.collect()
-    h_baseline = get_handles()
+    h_baseline = _count_open_handles_or_fds()
 
     # 30 cycles of attach, read, close
-    for i in range(30):
+    for _ in range(30):
         reader = SHMReader(name=shm_name)
         item = reader.read_slot(1)
         assert item is not None
         reader.close()
 
     gc.collect()
-    h_final = get_handles()
+    h_final = _count_open_handles_or_fds()
     writer.close()
 
     assert abs(h_final - h_baseline) <= 1, (
-        f"Handle leak detected: baseline={h_baseline}, final={h_final}"
+        f"Descriptor/handle leak detected: baseline={h_baseline}, final={h_final}"
     )

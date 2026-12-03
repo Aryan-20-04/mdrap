@@ -34,17 +34,20 @@ logger = logging.getLogger("mdrap.shm")
 
 def normalize_shm_name(name: str) -> str:
     """
-    Normalize shared memory name to ensure cross-platform POSIX compliance (macOS Darwin limit: 31 chars).
+    Normalize shared memory name to ensure cross-platform POSIX compliance.
     Produces identical normalized names for writers and readers deriving from the same input.
-    Avoids silent truncation and preserves collision resistance via SHA-256 digest hashing when length exceeds limit.
+    Bounds bare name to <= 29 chars so `"/" + bare + NUL` fits within macOS 31-byte PSHMNAMLEN.
+    Rejects path traversal segments ("." / "..") and hashes longer or special-character names.
     """
     if not name:
         return "mdrap_feed"
     clean = name.strip()
     # Strip any leading slashes for normalization
     bare = clean.lstrip("/")
-    # If bare name is already valid POSIX length (<= 30 chars) and contains only safe chars
-    if len(bare) <= 30 and re.match(r"^[A-Za-z0-9_.-]+$", bare):
+    if not bare or bare in (".", "..") or "/" in bare or "\\" in bare or "\x00" in bare:
+        raise ValueError(f"Invalid shared memory name: {name!r}")
+    # If bare name fits macOS PSHMNAMLEN limit ('/' + 29 chars + NUL <= 31 bytes) and contains only safe chars
+    if len(bare) <= 29 and re.match(r"^[A-Za-z0-9_.-]+$", bare):
         return bare
 
     # For long or special-character names, compute stable digest
@@ -420,12 +423,19 @@ class SHMWriter:
                 # so concurrently attaching readers see an in-progress reset rather than stale data.
                 struct.pack_into("<QQ", self.shm.buf, 16, 0, 0)
 
-        shm_file = f"/dev/shm/{self.name}"
-        if os.path.exists(shm_file):
+        shm_fd = getattr(self.shm, "_fd", None)
+        if (
+            os.name == "posix"
+            and isinstance(shm_fd, int)
+            and shm_fd >= 0
+            and hasattr(os, "fchmod")
+        ):
             try:
-                os.chmod(shm_file, 0o600)
+                os.fchmod(shm_fd, 0o600)
             except OSError as exc:
-                logger.debug("[shm] chmod 0600 error: %s", exc)
+                logger.warning(
+                    "[shm] fchmod 0600 error on fd=%d (%s): %s", shm_fd, self.name, exc
+                )
 
         # Clear ring slots: write UNCOMMITTED into all commit_seq words
         for i in range(self.slot_count):

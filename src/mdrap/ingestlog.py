@@ -20,6 +20,7 @@ import zlib
 from enum import IntEnum
 from typing import Any, Iterator
 
+from ._durability import fsync_dir, fsync_fd
 from .models import AckStatus, OperationalMode, RawEvent, RecoveryError
 
 __stability__ = "stable"
@@ -409,6 +410,8 @@ class IngestLog:
         self._last_fsync_ts = time.time()
         self._is_poisoned: bool = False
         self.corrupted_frames_count: int = 0
+        self.fsync_errors: int = 0
+        self._last_fsync_error: Exception | None = None
         self._lock_file = None
 
         if lock:
@@ -501,15 +504,7 @@ class IngestLog:
 
     def _sync_dir(self) -> None:
         """Durable directory sync ensuring newly created or rotated segment files are committed to disk metadata."""
-        if os.name != "nt":
-            try:
-                dir_fd = os.open(self.log_dir, os.O_RDONLY)
-                try:
-                    os.fsync(dir_fd)
-                finally:
-                    os.close(dir_fd)
-            except Exception as exc:
-                logger.debug("Directory fsync note on %s: %s", self.log_dir, exc)
+        fsync_dir(self.log_dir)
 
     def _segment_filename(self, start_offset: int) -> str:
         return os.path.join(self.log_dir, f"segment_{start_offset:012d}.log")
@@ -723,10 +718,11 @@ class IngestLog:
         if self._current_file:
             try:
                 self._current_file.flush()
-                os.fsync(self._current_file.fileno())
+                fsync_fd(self._current_file.fileno())
                 self._current_file.close()
             except Exception as exc:
-                logger.debug("Closing previous segment raised: %s", exc)
+                self.fsync_errors += 1
+                logger.warning("Closing previous segment raised: %s", exc)
             if self._current_filename:
                 prev_end = (
                     self._next_offset - 1
@@ -766,7 +762,7 @@ class IngestLog:
             with open(filename, "wb") as f:
                 f.write(hdr)
                 f.flush()
-                os.fsync(f.fileno())
+                fsync_fd(f.fileno())
 
             if os.name == "posix":
                 try:
@@ -873,18 +869,18 @@ class IngestLog:
 
                 # Durability policy execution before ACK
                 if self.fsync_policy == "always":
-                    os.fsync(self._current_file.fileno())
+                    fsync_fd(self._current_file.fileno())
                     self._bytes_since_fsync = 0
                     self._synced_offset = offset
                 elif self.fsync_policy == "grouped_by_size":
                     if self._bytes_since_fsync >= 64 * 1024:  # 64 KB threshold
-                        os.fsync(self._current_file.fileno())
+                        fsync_fd(self._current_file.fileno())
                         self._bytes_since_fsync = 0
                         self._synced_offset = offset
                 elif self.fsync_policy == "grouped_by_time":
                     now_ts = time.time()
                     if now_ts - self._last_fsync_ts >= 0.05:  # 50 ms
-                        os.fsync(self._current_file.fileno())
+                        fsync_fd(self._current_file.fileno())
                         self._last_fsync_ts = now_ts
                         self._bytes_since_fsync = 0
                         self._synced_offset = offset
@@ -902,7 +898,7 @@ class IngestLog:
                             # Standard portable lock handoff: release self._lock during disk sync
                             self._lock.release()
                             try:
-                                os.fsync(fileno)
+                                fsync_fd(fileno)
                                 fsync_err = None
                             except Exception as exc:
                                 fsync_err = exc
@@ -1056,7 +1052,7 @@ class IngestLog:
                     should_fsync = True
 
                 if should_fsync:
-                    os.fsync(self._current_file.fileno())
+                    fsync_fd(self._current_file.fileno())
                     self._bytes_since_fsync = 0
                     self._last_fsync_ts = now_ts
                     self._synced_offset = allocated_offsets[-1]
@@ -1163,7 +1159,7 @@ class IngestLog:
                 self._pending_sync_offset = offset
 
                 if self.fsync_policy == "always":
-                    os.fsync(self._current_file.fileno())
+                    fsync_fd(self._current_file.fileno())
                     self._bytes_since_fsync = 0
                     self._synced_offset = offset
                 elif self.fsync_policy in (
@@ -1172,7 +1168,7 @@ class IngestLog:
                     "true_group_commit",
                 ):
                     if self._bytes_since_fsync >= 64 * 1024:
-                        os.fsync(self._current_file.fileno())
+                        fsync_fd(self._current_file.fileno())
                         self._bytes_since_fsync = 0
                         self._synced_offset = offset
             except Exception:
@@ -1193,10 +1189,12 @@ class IngestLog:
     def flush(self) -> None:
         """Force flush and fsync of the current active segment."""
         with self._lock:
+            if self._last_fsync_error is not None:
+                raise self._last_fsync_error
             if self._current_file and not self._current_file.closed:
                 self._current_file.flush()
                 self._bytes_since_flush = 0
-                os.fsync(self._current_file.fileno())
+                fsync_fd(self._current_file.fileno())
                 self._bytes_since_fsync = 0
                 self._last_fsync_ts = time.time()
                 self._synced_offset = self._next_offset - 1
@@ -1233,10 +1231,14 @@ class IngestLog:
     def await_synced(self, target_offset: int, timeout: float = 2.0) -> bool:
         """Wait until target_offset has been durably fsynced to disk."""
         with self._lock:
+            if self._last_fsync_error is not None:
+                raise self._last_fsync_error
             if self._synced_offset >= target_offset:
                 return True
             end_time = time.time() + timeout
             while self._synced_offset < target_offset:
+                if self._last_fsync_error is not None:
+                    raise self._last_fsync_error
                 remaining = end_time - time.time()
                 if remaining <= 0:
                     return self._synced_offset >= target_offset
@@ -1273,14 +1275,18 @@ class IngestLog:
                     fileno = self._current_file.fileno()
                     try:
                         self._current_file.flush()
-                        os.fsync(fileno)
+                        fsync_fd(fileno)
                         self._last_fsync_ts = now_ts
                         self._bytes_since_fsync = 0
                         self._synced_offset = target_offset
                         self._pending_sync_offset = target_offset
                         self._group_commit_cv.notify_all()
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        self.fsync_errors += 1
+                        self._last_fsync_error = exc
+                        self._is_poisoned = True
+                        logger.error("Background WAL fsync failed: %s", exc)
+                        self._group_commit_cv.notify_all()
 
     def close(self) -> None:
         """Close current active segment and release process lock."""
@@ -1295,13 +1301,21 @@ class IngestLog:
                 try:
                     self._current_file.flush()
                     self._bytes_since_flush = 0
-                    os.fsync(self._current_file.fileno())
+                    fsync_fd(self._current_file.fileno())
                     self._synced_offset = self._next_offset - 1
                     self._pending_sync_offset = self._next_offset - 1
                     self._group_commit_cv.notify_all()
-                    self._current_file.close()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    self.fsync_errors += 1
+                    self._last_fsync_error = exc
+                    logger.error("IngestLog close fsync failed: %s", exc)
+                finally:
+                    try:
+                        self._current_file.close()
+                    except OSError as close_exc:
+                        logger.warning(
+                            "IngestLog file handle close error: %s", close_exc
+                        )
                 if self._current_filename and os.path.exists(self._current_filename):
                     prev_end = (
                         self._next_offset - 1
@@ -1392,7 +1406,7 @@ class IngestLog:
             with open(tmp_path, "w", encoding="utf-8") as f:
                 json.dump(manifest.to_dict(), f, indent=2)
                 f.flush()
-                os.fsync(f.fileno())
+                fsync_fd(f.fileno())
             os.replace(tmp_path, manifest_path)
             self._sync_dir()
         finally:
@@ -2186,7 +2200,7 @@ class IngestLog:
                             f_out.write(f_hdr)
                             f_out.write(p_bytes)
                         f_out.flush()
-                        os.fsync(f_out.fileno())
+                        fsync_fd(f_out.fileno())
                     report["repaired_files"].append(s_path)
                     report["recovered_records"] += len(recovered_in_file)
                     idx_path = os.path.splitext(s_path)[0] + ".idx"
