@@ -1,0 +1,46 @@
+name: CI (Latest Unpinned Dependencies)
+
+on:
+  schedule:
+    # Weekly Monday 06:00 UTC check against latest upstream PyPI releases
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  latest-deps:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Upgrade Pip & Install Latest Unpinned Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --upgrade -e ".[dev,audit,api]" rich fastapi uvicorn websockets httpx pydantic duckdb pyarrow ruff pytest pytest-asyncio pytest-timeout pip-audit
+
+      - name: Compile C Native Accelerator
+        run: python build_fastpath.py
+
+      - name: Run Vulnerability Audit (pip-audit)
+        run: python -m pip_audit
+
+      - name: Run Core & Parity Test Suite
+        run: |
+          python -m pytest tests/ -q --timeout=120 --tb=short
+          MDRAP_DISABLE_FASTPATH=1 python -m pytest tests/test_fastpath.py tests/test_multimarket_quality.py tests/test_platform_hardening.py -q --tb=short
+
+      - name: Verify Guardrails & Docs
+        run: |
+          python tools/gen_reasons.py --check
+          python tools/check_docs.py
+          python scripts/verify_import_graph.py
