@@ -461,7 +461,7 @@ Total canonical commands documented: **66** (with 76 aliases; 142 total parser e
 
 ### `demo`
 
-**Description:** Execute bundled 50k-event run and open live desk navigator
+**Description:** Run unified <10s reliability demo (ingest, quarantine, Merkle proof, WAL recovery, replay, exports)
 
 **Aliases:** `dm`
 
@@ -472,6 +472,7 @@ Total canonical commands documented: **66** (with 76 aliases; 142 total parser e
 | Option | Description |
 | --- | --- |
 | `--db` | Database path (default: `data/mdrap.db`) |
+| `-o`, `--output-dir` | Directory for demo database, JSON/CSV exports, evidence, and postmortem report (default: `demo/output`) |
 
 ---
 
@@ -1473,6 +1474,7 @@ Total canonical commands documented: **66** (with 76 aliases; 142 total parser e
 | `--venue` | Default venue adapter (default: `binance`). |
 | `--symbol` | Default trading symbol (default: `BTCUSDT`). |
 | `-f`, `--force` | Overwrite existing configuration file if present. |
+| `--preset` | Preset configuration template (`default`, `crypto-ws`). |
 
 ---
 

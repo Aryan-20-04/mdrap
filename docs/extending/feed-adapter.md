@@ -1,174 +1,172 @@
 # Implementing Custom Feed Adapters
 
-Market data originates from diverse sources: binary multicast lines (NASDAQ ITCH, CME SBE), FIX streams, WebSockets, and REST endpoints. MDRAP standardizes ingestion via the [`FeedAdapter`](../../src/adapters/__init__.py) protocol.
+Market data originates from diverse sources: binary multicast lines (NASDAQ ITCH, CME SBE), FIX streams, WebSockets, and REST endpoints. MDRAP standardizes ingestion via the [`FeedAdapter`](../../src/mdrap/adapters/__init__.py) protocol.
 
 ---
 
 ## The FeedAdapter Protocol
 
-Defined in [`src/adapters/__init__.py`](../../src/adapters/__init__.py):
+Defined in [`src/mdrap/adapters/__init__.py`](../../src/mdrap/adapters/__init__.py):
 
 ```python
-from typing import Iterator, Protocol, runtime_checkable
-from models import RawEvent
+from typing import Protocol, runtime_checkable
+from mdrap.models import CanonicalEvent, RawEvent
 
 @runtime_checkable
 class FeedAdapter(Protocol):
     """Protocol for external exchange feed ingest adapters."""
 
+    def connect(self) -> None: ...
+    def disconnect(self) -> None: ...
+    def receive(self) -> RawEvent | None: ...
+    def normalize(self, raw: RawEvent) -> CanonicalEvent: ...
+    def health(self) -> dict: ...
+
+    # Legacy stream-iterator adapters also satisfy FeedAdapter via __subclasshook__
     def open(self) -> None: ...
-    def __iter__(self) -> Iterator[RawEvent]: ...
     def close(self) -> None: ...
 ```
 
-Any class providing `open()`, `__iter__()`, and `close()` satisfies `FeedAdapter` via structural subtyping without inheritance.
+Any class implementing either the modern pair (`connect`, `receive`, plus `disconnect`, `normalize`, `health`) **or** the streaming iterator interface (`open`, `__iter__`, `close`) satisfies `isinstance(adapter, FeedAdapter)` structurally.
 
 ```mermaid
 flowchart LR
-    A["Exchange Socket"] -->|"Packets"| B["FeedAdapter.open()"]
-    B --> C["FeedAdapter.__iter__()"]
-    C -->|"yield RawEvent"| D["gateway.normalize()"]
-    D --> E["Pipeline.process_one()"]
-    C -.->|"Teardown"| F["FeedAdapter.close()"]
+    A["Exchange Feed"] -->|"connect() / open()"| B["FeedAdapter"]
+    B -->|"receive() / __iter__()"| C["RawEvent"]
+    C -->|"Engine.submit()"| D["Quality + WAL"]
+    B -.->|"Teardown"| E["disconnect() / close()"]
 ```
 
 ---
 
-## 1. Implementing the Protocol
+## 1. Implementing a Pull or Stream Adapter
 
-Adapters yield [`RawEvent`](../../src/mdrap/models.py) objects. Raw payloads are dictionaries capturing native feed fields. MDRAP's normalization gateway automatically maps common key variants (`symbol` / `instrument`, `qty` / `quantity`, `bid_sz` / `bid_size`).
+Adapters yield [`RawEvent`](../../src/mdrap/models.py) objects capturing raw payloads and optional wire bytes. MDRAP's normalization gateway maps standard key aliases (`symbol`/`instrument`, `qty`/`quantity`, `bid_sz`/`bid_size`).
 
-Reference implementation based on [`src/adapters/template.py`](../../src/adapters/template.py):
+Minimal custom venue template (see [`src/mdrap/adapters/template.py`](../../src/mdrap/adapters/template.py) and [`src/mdrap/adapters/reference.py`](../../src/mdrap/adapters/reference.py)):
 
+<!-- doc-test: python -->
 ```python
+# doc-test
 from __future__ import annotations
-import itertools, socket, time
-from typing import Iterator
-from models import RawEvent
 
-class ExchangeTcpAdapter:
-    """Ingests tick stream from a TCP socket and yields RawEvent items."""
+import itertools
+import time
+from typing import Any, Iterator
 
-    def __init__(self, host: str, port: int, venue: str = "MY_EXCHANGE"):
-        self.host, self.port, self.venue = host, port, venue
-        self._sock: socket.socket | None = None
+from mdrap import Engine
+from mdrap.adapters import FeedAdapter
+from mdrap.models import CanonicalEvent, EventType, QualityStatus, RawEvent
+
+
+class CustomCsvVenueAdapter:
+    """Example custom feed adapter implementing the MDRAP FeedAdapter protocol."""
+
+    def __init__(self, lines: list[str], venue: str = "MY_EXCHANGE") -> None:
+        self._lines = lines
+        self.venue = venue
+        self._open = False
+        self._cursor = 0
         self._raw_counter = itertools.count(1)
 
-    def open(self) -> None:
-        self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self._sock.connect((self.host, self.port))
-        self._sock.settimeout(2.0)
+    def connect(self) -> None:
+        self._open = True
+        self._cursor = 0
+
+    def disconnect(self) -> None:
+        self._open = False
+
+    def receive(self) -> RawEvent | None:
+        if not self._open or self._cursor >= len(self._lines):
+            return None
+        line = self._lines[self._cursor].strip()
+        self._cursor += 1
+        recv_ts = time.time()
+        parts = line.split(",")
+        raw_id = f"raw-{next(self._raw_counter)}"
+        if len(parts) < 5:
+            # Return invalid payload to pipeline quarantine rather than crashing
+            return RawEvent(source=self.venue, payload={"raw": line}, receive_timestamp=recv_ts, raw_id=raw_id, wire=line)
+        return RawEvent(
+            source=self.venue,
+            payload={
+                "seq": int(parts[0]),
+                "event_type": "TRADE",
+                "instrument": parts[1],
+                "price": float(parts[2]),
+                "quantity": float(parts[3]),
+                "exchange_ts": float(parts[4]),
+            },
+            receive_timestamp=recv_ts,
+            raw_id=raw_id,
+            wire=line,
+        )
+
+    def normalize(self, raw: RawEvent) -> CanonicalEvent:
+        p: dict[str, Any] = raw.payload if isinstance(raw.payload, dict) else {}
+        return CanonicalEvent(
+            event_id=raw.raw_id or "ev-0",
+            instrument_id=str(p.get("instrument", "UNKNOWN")),
+            event_type=EventType.TRADE,
+            exchange_timestamp=float(p.get("exchange_ts", raw.receive_timestamp)),
+            receive_timestamp=raw.receive_timestamp,
+            processing_timestamp=time.time(),
+            source=raw.source,
+            sequence_number=p.get("seq"),
+            price=p.get("price"),
+            quantity=p.get("quantity"),
+            raw_id=raw.raw_id,
+        )
+
+    def health(self) -> dict[str, Any]:
+        return {"connected": self._open, "venue": self.venue, "cursor": self._cursor}
 
     def __iter__(self) -> Iterator[RawEvent]:
-        if not self._sock:
-            raise RuntimeError("Adapter is not open. Call open() first.")
-        file_obj = self._sock.makefile("r", encoding="utf-8")
-        for line in file_obj:
-            line = line.strip()
-            if not line:
-                continue
-            recv_ts = time.time()
-            raw_id = f"raw-{next(self._raw_counter)}"
-            parts = line.split(",")
-            if len(parts) < 5:
-                # Quarantine malformed lines without crashing iterator
-                yield RawEvent(source=self.venue, payload={"raw": line}, receive_timestamp=recv_ts, raw_id=raw_id)
-                continue
-            yield RawEvent(
-                source=self.venue,
-                payload={
-                    "seq": int(parts[0]),
-                    "symbol": parts[1],
-                    "price": float(parts[2]),
-                    "quantity": float(parts[3]),
-                    "exchange_ts": float(parts[4]),
-                },
-                receive_timestamp=recv_ts,
-                raw_id=raw_id,
-                wire=line,
-            )
+        while (ev := self.receive()) is not None:
+            yield ev
 
-    def close(self) -> None:
-        if self._sock:
-            try:
-                self._sock.shutdown(socket.SHUT_RDWR)
-            except Exception:
-                pass
-            self._sock.close()
-            self._sock = None
+
+now = time.time()
+adapter = CustomCsvVenueAdapter([f"1,AAPL,150.25,100,{now - 0.001}"])
+assert isinstance(adapter, FeedAdapter)
+with Engine() as engine:
+    adapter.connect()
+    decisions = [engine.submit(raw) for raw in adapter]
+    adapter.disconnect()
+assert len(decisions) == 1
+assert decisions[0].canonical_event is not None
+assert decisions[0].canonical_event.instrument_id == "AAPL"
+assert decisions[0].quality_status == QualityStatus.VALID
+print("Verified custom FeedAdapter protocol conformance.")
 ```
-
-> [!IMPORTANT]
-> Record `receive_timestamp=time.time()` at socket ingress. MDRAP uses `receive_timestamp - exchange_timestamp` to track upstream feed latency.
 
 ---
 
-## 2. Registration via Entry Points
+## 2. Entry-Point Plugin Discovery
 
-MDRAP discovers installed adapters via `mdrap.adapters` using [`discover_adapters()`](../../src/adapters/__init__.py#L33-L56).
-
-Register your adapter in `pyproject.toml`:
+To register an external package adapter for `discover_adapters()` and `mdrap plugins`, declare an entry point under `mdrap.adapters` in your plugin's `pyproject.toml`:
 
 ```toml
 [project.entry-points."mdrap.adapters"]
-custom_tcp = "my_package.adapter:ExchangeTcpAdapter"
+custom_csv = "my_package.adapter:CustomCsvVenueAdapter"
 ```
 
-Once registered, MDRAP discovers and instantiates it dynamically:
+Discover installed adapters at runtime:
 
 ```python
-from adapters import discover_adapters
+from mdrap.adapters import discover_adapters
 
 adapters = discover_adapters()
-adapter_cls = adapters["custom_tcp"]
-adapter = adapter_cls(host="10.0.0.1", port=9876)
-```
-
----
-
-## 3. Testing the Adapter
-
-Verify runtime protocol compliance and pipeline ingestion:
-
-```python
-import pytest
-from adapters import FeedAdapter
-from models import QualityStatus, RawEvent
-from pipeline import Pipeline
-from storage import Store
-from my_package.adapter import ExchangeTcpAdapter
-
-def test_protocol_conformance():
-    adapter = ExchangeTcpAdapter(host="127.0.0.1", port=9000)
-    assert isinstance(adapter, FeedAdapter)
-
-def test_pipeline_integration():
-    class DummyAdapter(ExchangeTcpAdapter):
-        def __iter__(self):
-            yield RawEvent(
-                source="TEST",
-                payload={"seq": 1, "symbol": "AAPL", "price": 150.25, "quantity": 100, "exchange_ts": 1700000000.0},
-                receive_timestamp=1700000000.001,
-                raw_id="raw-1",
-            )
-
-    store = Store(":memory:")
-    pipeline = Pipeline(store=store)
-    adapter = DummyAdapter(host="127.0.0.1", port=9000)
-
-    events = [pipeline.process_one(raw) for raw in adapter]
-    pipeline.finish()
-
-    assert len(events) == 1
-    assert events[0].instrument_id == "AAPL"
-    assert events[0].quality_status == QualityStatus.VALID
+print(sorted(adapters.keys()))
 ```
 
 ---
 
 ## Source References
 
-- [`src/adapters/__init__.py`](../../src/adapters/__init__.py): Protocol definition and `discover_adapters()`.
-- [`src/adapters/template.py`](../../src/adapters/template.py): Reference custom venue template.
-- [`src/mdrap/models.py`](../../src/mdrap/models.py): [`RawEvent`](../../src/mdrap/models.py) and [`CanonicalEvent`](../../src/mdrap/models.py) models.
+- [`src/mdrap/adapters/__init__.py`](../../src/mdrap/adapters/__init__.py): `FeedAdapter` protocol and `discover_adapters()`.
+- [`src/mdrap/adapters/base.py`](../../src/mdrap/adapters/base.py): `BaseFeedAdapter`, `AdapterCapabilities`, `SequenceTracker`, `ReconnectTracker`.
+- [`src/mdrap/adapters/template.py`](../../src/mdrap/adapters/template.py): Minimal stream-iterator template.
+- [`src/mdrap/adapters/reference.py`](../../src/mdrap/adapters/reference.py): Complete pull-based reference implementation.
+- [`src/mdrap/models.py`](../../src/mdrap/models.py): `RawEvent` and `CanonicalEvent` models.
 - [`src/mdrap/gateway.py`](../../src/mdrap/gateway.py): Feed ingestion normalization rules.

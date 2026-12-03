@@ -587,6 +587,9 @@ class Store(StoreAuditMixin):
                 self._local_readers.depth -= 1
             return
 
+        prev_borrowed = borrowed
+        prev_manual = getattr(self._local_readers, "manual", False)
+        prev_depth = getattr(self._local_readers, "depth", 0)
         conn = self._checkout_reader()
         self._local_readers.borrowed = conn
         self._local_readers.manual = False
@@ -594,9 +597,9 @@ class Store(StoreAuditMixin):
         try:
             yield conn
         finally:
-            self._local_readers.borrowed = None
-            self._local_readers.depth = 0
-            self._local_readers.manual = False
+            self._local_readers.borrowed = prev_borrowed
+            self._local_readers.depth = prev_depth
+            self._local_readers.manual = prev_manual
             self._return_reader(id(conn))
 
     @property

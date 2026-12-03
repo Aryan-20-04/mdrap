@@ -642,7 +642,7 @@ class Pipeline:
                     raw,
                     f"Security sanitization: {err_msg}",
                     f"quarantined (security sanitization: {err_msg})",
-                    Reason.MALFORMED.value,
+                    Reason.SECURITY_REJECT.value,
                 )
             # Cryptographic HMAC verification (P2)
             if isinstance(raw.payload, dict) and (
@@ -921,7 +921,7 @@ class Pipeline:
                         raw,
                         f"Security sanitization: {err_msg}",
                         f"quarantined (security sanitization: {err_msg})",
-                        Reason.MALFORMED.value,
+                        Reason.SECURITY_REJECT.value,
                     )
                     norm_times_ns.append(time.perf_counter_ns() if _do_timing else 0)
                     continue

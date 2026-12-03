@@ -655,7 +655,52 @@ def cmd_live(args):
     elif use_ws or feed_type in ("crypto", "ws"):
         from ..ws_feed import WebSocketFeedManager, HAS_WEBSOCKETS
 
-        if HAS_WEBSOCKETS:
+        if mock_feed:
+            from ..adapters.binance import BinanceAdapter
+
+            crypto_adapters = {sym: BinanceAdapter(symbol=sym) for sym in symbols}
+
+            def _mock_crypto_ws():
+                tick_idx = 0
+                base_px = {"BTC/USD": 65420.0, "ETH/USD": 3450.0, "SOL/USD": 142.5}
+                while not (limit and limit > 0 and tick_idx >= limit):
+                    sym = symbols[tick_idx % len(symbols)]
+                    adapter = crypto_adapters[sym]
+                    now = time.time()
+                    px = base_px.get(sym.upper(), 100.0) + ((tick_idx % 5) - 2) * 0.5
+                    seq_id = 1000 + tick_idx
+                    if tick_idx % 2 == 0:
+                        frame = {
+                            "e": "bookTicker",
+                            "E": int(now * 1000),
+                            "u": seq_id,
+                            "s": sym,
+                            "b": f"{px - 0.5:.2f}",
+                            "B": "1.50",
+                            "a": f"{px + 0.5:.2f}",
+                            "A": "1.25",
+                        }
+                    else:
+                        frame = {
+                            "lastUpdateId": seq_id,
+                            "E": int(now * 1000),
+                            "bids": [
+                                [f"{px - 0.5:.2f}", "1.5"],
+                                [f"{px - 1.5:.2f}", "2.0"],
+                            ],
+                            "asks": [
+                                [f"{px + 0.5:.2f}", "1.2"],
+                                [f"{px + 1.5:.2f}", "2.5"],
+                            ],
+                        }
+                    ev = adapter.parse_frame(frame, t_recv=now)
+                    if ev is not None:
+                        yield ev
+                    tick_idx += 1
+                    time.sleep(poll_interval_s)
+
+            stream_iter = _mock_crypto_ws()
+        elif HAS_WEBSOCKETS:
             active_feed_manager = WebSocketFeedManager(symbols=symbols)
             active_feed_manager.start()
             stream_iter = active_feed_manager.stream_events(

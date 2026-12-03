@@ -311,51 +311,38 @@ class IncidentManager:
                 ]
 
         if self.store and hasattr(self.store, "conn"):
-            with (
-                self.store._read_lock
-                if hasattr(self.store, "_read_lock")
-                else self.store._lock
-            ):
-                query = "SELECT * FROM data_quality_incidents"
-                params = []
-                clauses = []
-                if provider:
-                    clauses.append("provider = ?")
-                    params.append(provider.upper())
-                if instrument:
-                    clauses.append("instrument = ?")
-                    params.append(instrument.upper())
-                if clauses:
-                    query += " WHERE " + " AND ".join(clauses)
-                query += " ORDER BY start_timestamp DESC LIMIT ?"
-                params.append(limit)
+            query = "SELECT * FROM data_quality_incidents"
+            params: list[Any] = []
+            clauses = []
+            if provider:
+                clauses.append("provider = ?")
+                params.append(provider.upper())
+            if instrument:
+                clauses.append("instrument = ?")
+                params.append(instrument.upper())
+            if clauses:
+                query += " WHERE " + " AND ".join(clauses)
+            query += " ORDER BY start_timestamp DESC LIMIT ?"
+            params.append(limit)
 
-                c = (
-                    self.store.read_conn
-                    if hasattr(self.store, "read_conn")
-                    else self.store.conn
+            rows = self._query_store_rows(query, params)
+            return [
+                DataQualityIncident(
+                    incident_id=r["incident_id"],
+                    provider=r["provider"],
+                    instrument=r["instrument"],
+                    anomaly_type=r["anomaly_type"],
+                    severity=r["severity"],
+                    start_timestamp=r["start_timestamp"],
+                    end_timestamp=r["end_timestamp"],
+                    event_ids=json.loads(r["event_ids"]),
+                    impact_summary=r["impact_summary"],
+                    is_active=bool(r["is_active"]),
+                    reproduced=bool(r["reproduced"]),
+                    reproduction_hash=r["reproduction_hash"],
                 )
-                c.row_factory = sqlite3.Row
-                rows = c.execute(query, params).fetchall()
-                results = []
-                for r in rows:
-                    results.append(
-                        DataQualityIncident(
-                            incident_id=r["incident_id"],
-                            provider=r["provider"],
-                            instrument=r["instrument"],
-                            anomaly_type=r["anomaly_type"],
-                            severity=r["severity"],
-                            start_timestamp=r["start_timestamp"],
-                            end_timestamp=r["end_timestamp"],
-                            event_ids=json.loads(r["event_ids"]),
-                            impact_summary=r["impact_summary"],
-                            is_active=bool(r["is_active"]),
-                            reproduced=bool(r["reproduced"]),
-                            reproduction_hash=r["reproduction_hash"],
-                        )
-                    )
-                return results
+                for r in rows
+            ]
 
         # Query from SQLite if DB path provided
         conn = None
@@ -403,6 +390,33 @@ class IncidentManager:
             if conn:
                 conn.close()
 
+    def _query_store_rows(self, query: str, params: list[Any]) -> list[sqlite3.Row]:
+        """Execute a read query safely against self.store without leaking pooled readers."""
+        if hasattr(self.store, "_reader_connection"):
+            with self.store._reader_connection() as c:
+                prev_factory = c.row_factory
+                c.row_factory = sqlite3.Row
+                try:
+                    return c.execute(query, params).fetchall()
+                finally:
+                    c.row_factory = prev_factory
+        with (
+            self.store._read_lock
+            if hasattr(self.store, "_read_lock")
+            else self.store._lock
+        ):
+            c = (
+                self.store.read_conn
+                if hasattr(self.store, "read_conn")
+                else self.store.conn
+            )
+            prev_factory = c.row_factory
+            c.row_factory = sqlite3.Row
+            try:
+                return c.execute(query, params).fetchall()
+            finally:
+                c.row_factory = prev_factory
+
     def get_incident(self, incident_id: str) -> Optional[DataQualityIncident]:
         """Fetch a specific incident by its unique ID."""
         with self._lock:
@@ -411,36 +425,26 @@ class IncidentManager:
                     return inc
 
         if self.store and hasattr(self.store, "conn"):
-            with (
-                self.store._read_lock
-                if hasattr(self.store, "_read_lock")
-                else self.store._lock
-            ):
-                c = (
-                    self.store.read_conn
-                    if hasattr(self.store, "read_conn")
-                    else self.store.conn
+            rows = self._query_store_rows(
+                "SELECT * FROM data_quality_incidents WHERE incident_id = ?",
+                [incident_id],
+            )
+            if rows:
+                r = rows[0]
+                return DataQualityIncident(
+                    incident_id=r["incident_id"],
+                    provider=r["provider"],
+                    instrument=r["instrument"],
+                    anomaly_type=r["anomaly_type"],
+                    severity=r["severity"],
+                    start_timestamp=r["start_timestamp"],
+                    end_timestamp=r["end_timestamp"],
+                    event_ids=json.loads(r["event_ids"]),
+                    impact_summary=r["impact_summary"],
+                    is_active=bool(r["is_active"]),
+                    reproduced=bool(r["reproduced"]),
+                    reproduction_hash=r["reproduction_hash"],
                 )
-                c.row_factory = sqlite3.Row
-                r = c.execute(
-                    "SELECT * FROM data_quality_incidents WHERE incident_id = ?",
-                    (incident_id,),
-                ).fetchone()
-                if r:
-                    return DataQualityIncident(
-                        incident_id=r["incident_id"],
-                        provider=r["provider"],
-                        instrument=r["instrument"],
-                        anomaly_type=r["anomaly_type"],
-                        severity=r["severity"],
-                        start_timestamp=r["start_timestamp"],
-                        end_timestamp=r["end_timestamp"],
-                        event_ids=json.loads(r["event_ids"]),
-                        impact_summary=r["impact_summary"],
-                        is_active=bool(r["is_active"]),
-                        reproduced=bool(r["reproduced"]),
-                        reproduction_hash=r["reproduction_hash"],
-                    )
 
         if not self.db_path:
             return None

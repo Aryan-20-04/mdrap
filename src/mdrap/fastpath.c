@@ -145,6 +145,15 @@ enum ReasonBits {
 #define FE_HAS_BID_SZ      0x10u
 #define FE_HAS_ASK_SZ      0x20u
 #define FE_TS_NANOSECONDS  0x40u         /* timestamps are uint64 nanoseconds since epoch */
+#define FE_VENUE_SHIFT     28u
+#define FE_VENUE_MASK      0x70000000u
+#define FE_VENUE_NONE      0u
+#define FE_VENUE_XNSE      1u
+#define FE_VENUE_XETR      2u
+#define FE_VENUE_XTKS      3u
+#define NSE_CIRCUIT_FILTER_RATIO           0.10
+#define XETR_VOLATILITY_INTERRUPTION_RATIO 0.05
+#define TSE_SPECIAL_QUOTE_RATIO            0.08
 
 #pragma pack(push, 8)
 typedef struct {
@@ -761,20 +770,33 @@ static void evaluate_nolock(FastEngine *eng, const FastEvent *ev, FastResult *re
             const double px = ev->price;
             int anomaly = 0;
             double sd2 = 0.0;
+            double mean_snap = 0.0;
+            double dev = 0.0;
             if (sl->n >= MIN_SAMPLES_FOR_VARIANCE) {
-                const double mean = sl->mean;
+                mean_snap = sl->mean;
                 double var = sl->m2 * eng->inv_n[sl->n];
                 if (var < 0.0) var = 0.0;
-                const double fl = eng->price_sigma_floor_rel * fabs(mean);
+                const double fl = eng->price_sigma_floor_rel * fabs(mean_snap);
                 sd2 = var > fl * fl ? var : fl * fl;                  /* sigma floor */
-                const double dev = px - mean;
+                dev = px - mean_snap;
                 if (sl->n >= eng->price_min_samples)
                     anomaly = (dev * dev) > (eng->price_anomaly_stddev * eng->price_anomaly_stddev * sd2);  /* no sqrt */
                 else
-                    anomaly = fabs(mean) > 0.0 && fabs(dev) > WARMUP_PRICE_DEV_RATIO * fabs(mean);   /* warm-up: coarse jump test only */
+                    anomaly = fabs(mean_snap) > 0.0 && fabs(dev) > WARMUP_PRICE_DEV_RATIO * fabs(mean_snap);   /* warm-up: coarse jump test only */
             }
             if (anomaly) {
                 mark(res, STATUS_SUSPICIOUS, REASON_PRICE_ANOMALY);
+                if ((ev->present_mask & FE_MASK_VALID) && mean_snap > 0.0) {
+                    const uint32_t venue_code = (ev->present_mask & FE_VENUE_MASK) >> FE_VENUE_SHIFT;
+                    const double ratio = fabs(dev) / mean_snap;
+                    if (venue_code == FE_VENUE_XNSE && ratio >= NSE_CIRCUIT_FILTER_RATIO) {
+                        mark(res, STATUS_SUSPICIOUS, REASON_CIRCUIT_FILTER_BREACH);
+                    } else if (venue_code == FE_VENUE_XETR && ratio >= XETR_VOLATILITY_INTERRUPTION_RATIO) {
+                        mark(res, STATUS_SUSPICIOUS, REASON_VOLATILITY_INTERRUPTION);
+                    } else if (venue_code == FE_VENUE_XTKS && ratio >= TSE_SPECIAL_QUOTE_RATIO) {
+                        mark(res, STATUS_SUSPICIOUS, REASON_SPECIAL_QUOTE_INDICATION);
+                    }
+                }
                 /* regime-shift handling: K consecutive mutually consistent anomalies => accept the new level */
                 double band = eng->price_anomaly_stddev * sqrt(sd2);
                 const double rel = eng->price_reseed_band_rel * fabs(px);

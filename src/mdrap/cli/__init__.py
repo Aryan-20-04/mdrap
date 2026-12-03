@@ -390,6 +390,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Overwrite existing configuration file",
     )
+    p_init.add_argument(
+        "--preset",
+        choices=["default", "crypto-ws"],
+        default="default",
+        help="Preset configuration template (default or crypto-ws L1/L2 preset)",
+    )
 
     # Phase 3: Capture
     p_capture = _sub(
@@ -2034,12 +2040,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     # Phase 14: Demo
-    _sub(
+    p_demo = _sub(
         "demo",
         cmd_demo,
-        "Execute bundled 50k-event run and open live desk navigator",
+        "Run unified <10s reliability demo (ingest, quarantine, Merkle proof, WAL recovery, replay, exports)",
         ["dm"],
         db=True,
+    )
+    p_demo.add_argument(
+        "-o",
+        "--output-dir",
+        default="demo/output",
+        help="Directory for demo database, JSON/CSV exports, evidence, and postmortem report",
     )
 
     p_qs = _sub(

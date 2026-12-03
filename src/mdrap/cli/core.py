@@ -1065,34 +1065,42 @@ def cmd_core(args):
 
 
 def cmd_demo(args):
-    """Run self-contained 50k-event execution opening live desk view."""
-    console = Console()
-    console.print(
-        Panel(
-            "[bold cyan]MDRAP Interactive Live Desk Demo[/bold cyan]\n[dim]Streaming 50,000 synthetic market events into SQLite WAL and launching Desk Navigator...[/dim]",
-            border_style="cyan",
-        )
-    )
+    """Run unified offline reliability demo in <10s with replay and exports."""
+    from ..demo_runner import run_unified_demo
 
-    args.events = 50_000
-    args.seed = 42
-    args.version = "v1"
-    args.fastpath = True
-    args.analytics = True
-    args.dashboard = False
-    args.strict_sync = False
-    args.no_sync = True
-    args.archive = False
-    args.db = "data/mdrap.db"
-    cmd_run(args)
+    out_dir = getattr(args, "output_dir", "demo/output") or "demo/output"
+    db_arg = getattr(args, "db", "data/mdrap.db")
+    db_override = db_arg if db_arg and db_arg != "data/mdrap.db" else None
+    result = run_unified_demo(output_dir=out_dir, db_path=db_override)
 
-    if getattr(args, "json", False) or not sys.stdin.isatty():
+    if getattr(args, "json", False):
+        print(json.dumps(result, indent=2))
         return
 
-    from ..navigator import MDRAPNavigator
-
-    nav = MDRAPNavigator(console=console, db_path=args.db)
-    nav.run()
+    console = Console()
+    tbl = Table(title="MDRAP Unified Reliability Demo", border_style="cyan")
+    tbl.add_column("Stage / Metric", style="bold cyan")
+    tbl.add_column("Verified Outcome", style="bold green")
+    counts = result["quality_counts"]
+    tbl.add_row("Events Processed", str(result["events_processed"]))
+    tbl.add_row(
+        "Quality Classification",
+        f"VALID={counts.get('VALID', 0)}, SUSPICIOUS={counts.get('SUSPICIOUS', 0)}, INVALID={counts.get('INVALID', 0)}",
+    )
+    tbl.add_row("Incident Recorded", result["incident_id"])
+    tbl.add_row("RFC 6962 Merkle Proof", f"VERIFIED ({result['merkle_root'][:16]}...)")
+    tbl.add_row("WAL Crash Recovery", str(result["wal_recovered"]))
+    tbl.add_row(
+        "Deterministic Replay",
+        f"{result['replay_reproducible']} ({result['replay_events']} events)",
+    )
+    tbl.add_row("Elapsed Time", f"{result['elapsed_ms']:.2f} ms")
+    console.print()
+    console.print(tbl)
+    art = result["artifacts"]
+    console.print(
+        f"[dim]Artifacts written to {out_dir}: JSON ({art['json']}), CSV ({art['csv']}), Report ({art['markdown']})[/dim]\n"
+    )
 
 
 def cmd_quickstart(args):

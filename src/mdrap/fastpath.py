@@ -905,6 +905,28 @@ FE_HAS_BID = 0x04
 FE_HAS_ASK = 0x08
 FE_HAS_BID_SZ = 0x10
 FE_HAS_ASK_SZ = 0x20
+FE_VENUE_SHIFT = 28
+_VENUE_CODES = {"XNSE": 1, "XETR": 2, "XTKS": 3, "TSE": 3}
+
+
+def _encode_present_mask(ev: CanonicalEvent) -> int:
+    """Encode field presence flags and venue corridor code into the 32-bit mask."""
+    pm = FE_MASK_VALID
+    if ev.price is not None:
+        pm |= FE_HAS_PRICE
+    if ev.quantity is not None:
+        pm |= FE_HAS_QTY
+    if ev.bid_price is not None:
+        pm |= FE_HAS_BID
+    if ev.ask_price is not None:
+        pm |= FE_HAS_ASK
+    if ev.bid_size is not None:
+        pm |= FE_HAS_BID_SZ
+    if ev.ask_size is not None:
+        pm |= FE_HAS_ASK_SZ
+    if ev.venue:
+        pm |= (_VENUE_CODES.get(ev.venue, 0) & 0x7) << FE_VENUE_SHIFT
+    return pm
 
 
 def is_available() -> bool:
@@ -1242,19 +1264,7 @@ class FastQualityEngine:
             self.reason_counts = self._fallback_engine.reason_counts
             return res
 
-        pm = FE_MASK_VALID
-        if event.price is not None:
-            pm |= FE_HAS_PRICE
-        if event.quantity is not None:
-            pm |= FE_HAS_QTY
-        if event.bid_price is not None:
-            pm |= FE_HAS_BID
-        if event.ask_price is not None:
-            pm |= FE_HAS_ASK
-        if event.bid_size is not None:
-            pm |= FE_HAS_BID_SZ
-        if event.ask_size is not None:
-            pm |= FE_HAS_ASK_SZ
+        pm = _encode_present_mask(event)
 
         c_price = event.price if event.price is not None else _NAN
         c_qty = event.quantity if event.quantity is not None else _NAN
@@ -1500,19 +1510,7 @@ class FastQualityEngine:
             c_ev = c_events[idx]
             c_ev.source_id = s_id
             c_ev.instrument_id = i_id
-            pm = FE_MASK_VALID
-            if ev.price is not None:
-                pm |= FE_HAS_PRICE
-            if ev.quantity is not None:
-                pm |= FE_HAS_QTY
-            if ev.bid_price is not None:
-                pm |= FE_HAS_BID
-            if ev.ask_price is not None:
-                pm |= FE_HAS_ASK
-            if ev.bid_size is not None:
-                pm |= FE_HAS_BID_SZ
-            if ev.ask_size is not None:
-                pm |= FE_HAS_ASK_SZ
+            pm = _encode_present_mask(ev)
 
             c_ev.event_type = (
                 1
