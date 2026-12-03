@@ -31,7 +31,7 @@ def test_core_dependencies_and_entrypoints():
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
 
     # Core dependencies verification
-    assert 'name = "mdrap-core"' in pyproject
+    assert 'name = "mdrap"' in pyproject
     assert "rich>=13.0.0" in pyproject
     assert "fastapi>=0.110.0" in pyproject
     assert "pyyaml>=6.0" in pyproject

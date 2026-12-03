@@ -19,7 +19,7 @@ It operates at the boundary between raw market feed adapters (WebSockets, ITCH b
 
 MDRAP supports **single-node execution only**:
 - **In-Process Embedded Library (`mdrap.Engine`):** Direct Python API for applications embedding validation, quality filtering, and WAL durability within a single operating system process.
-- **Single-Node Sidecar Daemon (`mdrap-daemon` / `mdrap service`):** Dedicated local daemon process that ingests feeds, commits raw data to the local Write-Ahead Log (WAL), and fans out canonical ticks to local consumers via:
+- **Single-Node Sidecar Daemon (`mdrap daemon` / `mdrap serve`):** Dedicated local daemon process that ingests feeds, commits raw data to the local Write-Ahead Log (WAL), and fans out canonical ticks to local consumers via:
   1. **POSIX / Windows Shared Memory Ring Buffer (`mdrap.shm`):** Sub-microsecond local inter-process communication (IPC) for co-located processes on the same physical host.
   2. **Localhost TCP Streaming:** Asynchronous socket distribution for local subscribers over loopback (`127.0.0.1`).
 

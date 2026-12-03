@@ -463,7 +463,8 @@ class IngestLog:
                     pass
                 self._lock_file = None
             raise IngestLogLockedError(
-                f"IngestLog directory '{self.log_dir}' is locked by another process or instance"
+                f"IngestLog directory '{self.log_dir}' is locked by another process or instance. "
+                "Stop the active writer process or open a read-only reader with lock=False."
             ) from exc
 
     def _release_process_lock(self) -> None:

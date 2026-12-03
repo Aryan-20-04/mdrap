@@ -1223,15 +1223,33 @@ def cmd_doctor(args):
             "Install GCC, Clang, or MSVC to compile high-throughput Native C vectorized kernels."
         )
 
-    # 4. Active Engine Tier
+    # 4. Active Engine Tier & Live SHM v3 Probe
+    from ..build_fastpath import get_lib_name
+    from ..facade import doctor as _facade_doctor
+
+    doc_report = _facade_doctor(verbose=False, as_json=False)
+    native_lib_name = get_lib_name()
+    accel = doc_report.get("acceleration", {})
     if HAS_FASTPATH:
         tier_status = format_status("PASS") + " (Vectorized C)"
-        tier_desc = "C DLL Vectorized Context (_fastpath_native.dll)"
+        c_ext_note = " + _fastpath_c" if accel.get("has_c_extension") else ""
+        tier_desc = f"Native C Kernel ({native_lib_name}{c_ext_note})"
     else:
         tier_status = format_status("WARN") + " (Pure Python)"
         tier_desc = "Pure Python QualityEngine (Fallback)"
+
+    shm_probe = accel.get("shm_roundtrip_probe", {})
+    if shm_probe.get("ok"):
+        shm_status = format_status("PASS")
+        shm_desc = f"SHM v3 write/read roundtrip ({shm_probe.get('latency_us')} us)"
+    else:
+        shm_status = format_status("WARN")
+        shm_desc = f"SHM v3 unavailable ({shm_probe.get('error')})"
+    t.add_row("IPC", "Shared Memory v3 Probe", shm_desc, shm_status)
+
+    for item in doc_report.get("degraded_reasons", []):
         remediations.append(
-            "Native C Fastpath DLL is not compiled. Build with: `python build_fastpath.py`"
+            f"{item['component']}: {item['reason']} -> Fix: {item['fix']}"
         )
     t.add_row("Engine", "Active Engine Tier", tier_desc, tier_status)
 

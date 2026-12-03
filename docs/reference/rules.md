@@ -1,6 +1,6 @@
 # Quality Rules Reference Catalog
 
-MDRAP evaluates 15 deterministic quality checks on every incoming market event. Rules are implemented in both native C (`src/fastpath.c`) and pure Python (`src/mdrap/quality.py`) with bit-for-bit parity proven by differential fuzz testing.
+MDRAP evaluates 15 deterministic quality checks on every incoming market event. Rules are implemented in both native C (`src/mdrap/fastpath.c`) and pure Python (`src/mdrap/quality.py`) with bit-for-bit parity proven by differential fuzz testing.
 
 ---
 

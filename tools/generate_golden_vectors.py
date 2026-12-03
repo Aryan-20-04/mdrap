@@ -32,7 +32,7 @@ from mdrap.config import QualityConfig
 from mdrap.models import CanonicalEvent, EventType, QualityStatus, Reason
 from mdrap.quality import QualityEngine
 
-# CanonicalRecordV1 64-byte struct layout matching docs/spec/canonical-record-v1.md
+# CanonicalRecordV1 64-byte struct layout matching docs/internal/spec/canonical-record-v1.md
 # <Q (uint64 seq), q (int64 ex_ts_ns), q (int64 wire_ts_ns),
 # q (int64 price_ticks), q (int64 qty_units),
 # I (uint32 sym_id), H (uint16 venue_id), H (uint16 src_id),

@@ -124,31 +124,22 @@ python tools/verify_evidence.py demo/output/evidence_inc-*.json
 
 ---
 
-## Installation
+## Installation & 5-Second Quickstart
 
-<details open>
-<summary><b>Linux / macOS (pip)</b></summary>
+```bash
+pip install mdrap        # Prebuilt native wheels on Linux, Windows, macOS
+mdrap quickstart         # Runs bundled sample ticks -> quarantine -> WAL recovery (<1s)
+mdrap doctor             # Verifies C accelerator, live SHM v3 roundtrip & fsync durability
+```
+
+<details>
+<summary><b>Source Installation (Linux / macOS / Windows)</b></summary>
 
 ```bash
 git clone https://github.com/Aryan-20-04/mdrap.git
 cd mdrap
-pip install .
-
-# Verify installation & active acceleration tier
-python cli.py doctor
-```
-</details>
-
-<details>
-<summary><b>Windows (PowerShell)</b></summary>
-
-```powershell
-git clone https://github.com/Aryan-20-04/mdrap.git
-cd mdrap
-pip install .
-
-# Run diagnostics
-python cli.py doctor
+pip install -e ".[all]"
+mdrap doctor
 ```
 </details>
 
@@ -193,12 +184,12 @@ All figures are measured on committed benchmark hardware (12-core host, Windows 
 | **Native C Fastpath Kernel** | **Stable** | [Benchmarks](docs/benchmarks.md) | `tests/test_fastpath.py` (100% pure Python fallback parity) |
 | **Live Venue Ingestion (5 Feeds)** | **Stable** | [Operations](docs/operations.md) | `tests/test_ws_live_market_data.py` |
 | **Append-Only IngestLog WAL (CRC-32C)** | **Stable** | [Event Schema](docs/reference/event-schema.md) | `tests/test_wal_format_v2.py` |
-| **Single-Node Canonical Engine API** | **Stable** | [API Reference](docs/api.md) | `tests/test_engine.py` |
+| **Single-Node Canonical Engine API** | **Stable** | [API Reference](docs/api.md) | `tests/test_engine_deterministic.py` |
 | **Cryptographic Merkle Audit Verification** | **Stable** | [Audit Log Format](docs/audit-log-format.md) | `tests/test_audit_remediation.py` |
 | **FastAPI REST & WebSocket Server** | **Stable** | [API Reference](docs/reference/api.md) | `tests/test_api_endpoints.py` |
 | **Shared Memory SPMC Ring Buffer (SHM v3)**| **Stable** | [Architecture](docs/architecture.md) | `tests/test_shm_decoupled.py` |
 | **ITCH & SBE Wire Protocol Dissectors** | **Stable** | [Feed Adapters](docs/extending/feed-adapter.md) | `tests/test_sbe.py` |
-| **SQLite WAL Persistence & Replay** | **Stable** | [Event Schema](docs/reference/event-schema.md) | `tests/test_storage.py` |
+| **SQLite WAL Persistence & Replay** | **Stable** | [Event Schema](docs/reference/event-schema.md) | `tests/test_historical_storage.py` |
 
 </details>
 
@@ -220,7 +211,7 @@ All figures are measured on committed benchmark hardware (12-core host, Windows 
 
 - **Governance Invariant**: Permanent **NO DEPLOYMENT** status. MDRAP is strictly a read-only market data infrastructure and sidecar platform. It contains zero live order execution pathways, real-money trading connections, or automated strategy triggers.
 - **Scope Boundary**: MDRAP is a single-node middleware sidecar. It does not provide proprietary feed licenses (bring your own API keys) and does not execute broker orders.
-- **Edition Boundaries**: The core platform (`mdrap-core`) is 100% MIT-licensed with zero mandatory external dependencies.
+- **Edition Boundaries**: The core platform (`mdrap`) is 100% MIT-licensed with zero mandatory external dependencies.
 - **Feed Runtime**: Registration exposes metadata only. There is no supervisor that owns adapter lifecycle or background process spawning.
 - **Backpressure**: When downstream consumers cannot keep up with high-frequency streams, oldest frames are evicted in bounded ring buffers to prioritize real-time low latency while updating drop counters.
 - **Compliance Tooling**: Emits audit trails that can support SEC Rule 613 (CAT) or MiFID II RTS 25 compliance workflows, but software execution does not by itself confer legal certification.
@@ -256,11 +247,11 @@ mdrap/
 
 ## Documentation Index
 
-- **Getting Started**: [Quickstart Guide](docs/quickstart.md) · [Concepts & Data Model](docs/concepts.md) · [Installation Guide](docs/installation.md) · [Observer Sidecar](external_sidecar/mdrap_observer/README.md)
+- **Getting Started**: [User Guide](docs/USER_GUIDE.md) · [Quickstart Guide](docs/quickstart.md) · [Installation Guide](docs/installation.md) · [Observer Sidecar](external_sidecar/mdrap_observer/README.md)
 - **Architecture & Design**: [Architecture Overview](docs/architecture.md) · [Architecture Map](docs/map.md) · [Security Model](docs/security.md)
-- **Technical Reference**: [CLI Reference](docs/cli-reference.md) · [REST & WebSocket API](docs/api.md) · [Configuration Catalog](docs/configuration.md) · [Quality Rules Catalog](docs/quality-rules.md)
-- **Operations & Runbooks**: [Operations Guide](docs/operations.md) · [Disaster Recovery Runbook](docs/disaster_recovery_runbook.md) · [Backup & Restore](docs/backup-restore.md) · [Chaos Drills](docs/chaos-drills.md)
-- **Historical Evidence**: [Project History](history.md) · [Changelog](CHANGELOG.md) · [Audit Directory](audit/)
+- **Technical Reference**: [CLI Reference](docs/cli-reference.md) · [Python SDK Guide](docs/SDK_GUIDE.md) · [REST & WebSocket API](docs/reference/api.md) · [Quality Rules Catalog](docs/reference/rules.md) · [Feed Adapters](docs/extending/feed-adapter.md)
+- **Operations & Runbooks**: [Operations Guide](docs/guides/operations.md) · [Disaster Recovery Runbook](docs/disaster_recovery_runbook.md) · [Backup & Restore](docs/backup-restore.md) · [Chaos Drills](docs/chaos-drills.md)
+- **Internal Engineering**: [Release History](history.md) · [Changelog](CHANGELOG.md) · [Status & Claims](docs/status.md) · [Audit Directory](audit/)
 
 ---
 

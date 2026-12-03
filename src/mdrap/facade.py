@@ -469,8 +469,83 @@ def doctor(verbose: bool = True, as_json: bool = False) -> dict[str, Any]:
     compilers_found = [c for c in ("gcc", "clang", "cl") if shutil.which(c)]
     cpu_features = detect_cpu_features()
 
+    from .build_fastpath import get_lib_name
+    from .fastpath import FALLBACK_REASON, _C_EXT
+
+    native_lib_name = get_lib_name()
+    has_c_ext = _C_EXT is not None
+
+    # Live SHM v3 roundtrip probe
+    shm_probe: dict[str, Any] = {"ok": False, "latency_us": None, "error": None}
+    if HAS_SHM:
+        from .shm import SHMWriter
+
+        probe_name = f"doctor_probe_{os.getpid()}_{int(time.time_ns() % 1_000_000)}"
+        probe_writer = None
+        probe_reader = None
+        try:
+            t_shm = time.perf_counter_ns()
+            probe_writer = SHMWriter(name=probe_name, slot_count=16)
+            probe_writer.write_tick(
+                seq=1, symbol="BTC/USD", source="BINANCE", price=65000.0, size=1.0
+            )
+            probe_reader = SHMReader(name=probe_name)
+            got = probe_reader.read_slot(1)
+            if got is None or got.get("sym") != "BTC/USD":
+                raise RuntimeError(f"SHM v3 probe slot mismatch: {got!r}")
+            shm_probe["ok"] = True
+            shm_probe["latency_us"] = round(
+                (time.perf_counter_ns() - t_shm) / 1000.0, 2
+            )
+        except Exception as exc:
+            shm_probe["error"] = str(exc)
+        finally:
+            if probe_reader is not None:
+                try:
+                    probe_reader.close()
+                except Exception:
+                    pass
+            if probe_writer is not None:
+                try:
+                    probe_writer.close()
+                except Exception:
+                    pass
+    else:
+        shm_probe["error"] = (
+            "multiprocessing.shared_memory unavailable on this Python runtime"
+        )
+
+    degraded_reasons: list[dict[str, str]] = []
+    if not native_ok:
+        degraded_reasons.append(
+            {
+                "component": "native_fastpath",
+                "reason": FALLBACK_REASON or f"{native_lib_name} not loaded",
+                "fix": "pip install --upgrade --force-reinstall mdrap  # or run `python build_fastpath.py`",
+            }
+        )
+    if not shm_probe["ok"]:
+        degraded_reasons.append(
+            {
+                "component": "shm_v3",
+                "reason": str(shm_probe.get("error") or "SHM v3 roundtrip failed"),
+                "fix": "Ensure shared memory is permitted (/dev/shm writable on Linux; compile native fastpath on ARM64).",
+            }
+        )
+    if disk_speed_mbps < 0:
+        degraded_reasons.append(
+            {
+                "component": "storage_io",
+                "reason": "Disk fsync durability probe failed",
+                "fix": "Check write permissions and disk space in system temporary directory.",
+            }
+        )
+
+    status_str = "DEGRADED" if not shm_probe["ok"] or disk_speed_mbps < 0 else "HEALTHY"
+    durability_mode = "F_FULLFSYNC" if sys.platform == "darwin" else "os.fsync"
+
     result = {
-        "status": "HEALTHY",
+        "status": status_str,
         "platform": prof.summary()["platform"],
         "python_version": sys.version.split()[0],
         "cpu_cores": prof.cpu_cores,
@@ -482,9 +557,11 @@ def doctor(verbose: bool = True, as_json: bool = False) -> dict[str, Any]:
         if native_ok
         else "PURE-PYTHON FALLBACK",
         "disk_sync_speed_mbps": disk_speed_mbps,
+        "degraded_reasons": degraded_reasons,
         "companion_packages": companions,
         "environment": {
             "os": platform.platform(),
+            "sys_platform": sys.platform,
             "machine_arch": platform.machine(),
             "cpu_model": os.environ.get(
                 "PROCESSOR_IDENTIFIER", platform.processor() or "Generic CPU"
@@ -505,13 +582,17 @@ def doctor(verbose: bool = True, as_json: bool = False) -> dict[str, Any]:
         },
         "acceleration": {
             "has_native_fastpath": HAS_FASTPATH,
+            "has_c_extension": has_c_ext,
+            "native_lib_name": native_lib_name,
             "fastpath_status": "COMPILED (Vectorized C)"
             if native_ok
             else "PURE-PYTHON FALLBACK",
             "has_shm_support": HAS_SHM,
+            "shm_roundtrip_probe": shm_probe,
             "c_compilers": compilers_found,
         },
         "storage_io": {
+            "durability_primitive": durability_mode,
             "disk_sync_speed_mbps": disk_speed_mbps,
             "fsync_latency_ms": fsync_lat_ms,
         },

@@ -33,7 +33,7 @@ Multi-host consensus and active-passive WAL replication modules (`consensus.py`,
 
 ### Current Implementation Status: Software Clock & Simulation Hooks
 - `src/mdrap/clock.py`: Precision clock modeling and hardware timestamp dissector abstraction (`PTPClock`) with OS timer fallback.
-- `fpga/`: Bounded educational Verilog learning spike ([FPGA Spike Findings](fpga-spike-findings.md)); no production code path depends on FPGA/AF_XDP drivers.
+- `fpga/`: Bounded educational Verilog learning spike ([FPGA Spike Findings](internal/fpga-spike-findings.md)); no production code path depends on FPGA/AF_XDP drivers.
 
 ### Planned Aspirational Milestone:
 - **Bare-Metal AF_XDP Driver Integration**: Zero-copy packet reception directly from 25/100 GbE NIC rings (e.g. Intel E810 / Mellanox ConnectX-6) to userspace memory on enterprise Linux kernels.

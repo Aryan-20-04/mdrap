@@ -4,12 +4,9 @@ This document details the installation options, build requirements, optional dep
 
 ---
 
-## 1. The Packaging Reality
+## 1. Installing MDRAP
 
-> [!IMPORTANT]
-> **MDRAP is NOT currently published to the public PyPI repository.**
-> Attempting to run `pip install mdrap` from PyPI will either fail or install an unrelated package. 
-> MDRAP must be installed directly from a Git source checkout, an internal private artifact repository, or locally built wheel distributions.
+`mdrap` distributes prebuilt native platform wheels for **Linux**, **Windows**, and **macOS** across Python **3.10–3.13** (`pip install mdrap` or via repository releases/source build). No local C compiler is required when installing a prebuilt platform wheel; source installs automatically fall back cleanly to pure Python with a clear warning if no compiler is available.
 
 Python **3.10** or higher is required (tested up to Python 3.13).
 
@@ -21,7 +18,7 @@ To install MDRAP from a local git repository:
 
 ```bash
 # Clone the repository
-git clone https://github.com/mdrap-org/mdrap.git
+git clone https://github.com/Aryan-20-04/mdrap.git
 cd mdrap
 
 # Create and activate a virtual environment
@@ -50,7 +47,7 @@ MDRAP core follows a **zero-mandatory-dependency** philosophy. The core normaliz
 
 ## 3. Companion Packages & Sidecar Observer
 
-Standalone companion packages reside under `packages/` (`mdrap-analytics`, `mdrap-audit`, `mdrap-enterprise`, `mdrap-options`, `mdrap-strategies`, `mdrap-contrib-vessel`) and remain decoupled from `mdrap-core` (`mdrap-core` never imports companion modules).
+Standalone companion packages reside under `packages/` (`mdrap-analytics`, `mdrap-audit`, `mdrap-enterprise`, `mdrap-options`, `mdrap-strategies`, `mdrap-contrib-vessel`) and remain decoupled from `mdrap` (`mdrap` never imports companion modules).
 
 For real-time multi-venue feed monitoring, install the standalone read-only Observer sidecar in `external_sidecar/mdrap_observer/` (see [MDRAP Observer README](../external_sidecar/mdrap_observer/README.md)):
 

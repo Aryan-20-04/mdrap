@@ -19,12 +19,12 @@ from pathlib import Path
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 wheels = sorted(
-    list((Path(_REPO_ROOT) / "dist").glob("mdrap_core-*.whl")),
+    list((Path(_REPO_ROOT) / "dist").glob("mdrap-*.whl")),
     key=lambda p: p.stat().st_mtime,
     reverse=True,
 )
 if not wheels:
-    raise FileNotFoundError("No mdrap_core wheel found in dist/")
+    raise FileNotFoundError("No mdrap wheel found in dist/")
 wheel_path = wheels[0]
 
 with tempfile.TemporaryDirectory(prefix="mdrap-install-verify-p11-") as temp_dir:

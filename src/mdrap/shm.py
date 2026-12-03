@@ -117,7 +117,9 @@ def _check_arm_shm_safety() -> None:
                     raise RuntimeError(
                         f"Refusing to run lock-free Shared Memory on ARM64 ({arch}) without native C atomics. "
                         "Weak memory ordering can cause silent data corruption or torn reads. "
-                        "Compile the native C fastpath extension or set MDRAP_UNSAFE_SHM=1 to override."
+                        "Fix: reinstall a native ARM64 wheel (`pip install --upgrade --force-reinstall mdrap`), "
+                        "compile locally (`python build_fastpath.py`), verify via `mdrap doctor`, "
+                        "or set MDRAP_UNSAFE_SHM=1 only for non-critical testing."
                     )
             except (ImportError, AttributeError):
                 raise RuntimeError(

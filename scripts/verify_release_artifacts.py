@@ -36,7 +36,7 @@ def check_sdist(path: Path, required: set[str]) -> None:
     prefix = f"{path.stem.removesuffix('.tar')}/"
     missing = {prefix + item for item in required} - members
     assert not missing, f"{path.name} missing source entries: {sorted(missing)}"
-    if "mdrap_core" in path.name:
+    if path.name.startswith(f"mdrap-{VERSION}"):
         relative = {item[len(prefix) :] for item in members if item.startswith(prefix)}
         allowed_modules = {
             "__init__",
@@ -126,7 +126,7 @@ def main() -> None:
         check=True,
     )
     DIST.mkdir(exist_ok=True)
-    core_wheel, core_sdist = build(ROOT, "mdrap-core")
+    core_wheel, core_sdist = build(ROOT, "mdrap")
     contrib_dir = ROOT / "contrib"
     contrib_wheel, contrib_sdist = build(contrib_dir, "mdrap-contrib")
     compat_dir = ROOT / "compat"

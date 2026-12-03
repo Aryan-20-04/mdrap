@@ -45,15 +45,15 @@ def test_pure_wheel_contains_no_compiled_binaries(tmp_path):
 
     from mdrap._version import __version__
 
-    wheels = sorted(wheel_dir.glob("mdrap_core-*.whl"))
+    wheels = sorted(wheel_dir.glob("mdrap-*.whl"))
     assert len(wheels) == 1, f"Expected one fresh core wheel, found {wheels}"
     latest_wheel = wheels[0]
-    assert latest_wheel.name == f"mdrap_core-{__version__}-py3-none-any.whl"
+    assert latest_wheel.name == f"mdrap-{__version__}-py3-none-any.whl"
     leaked_binaries = []
 
     with zipfile.ZipFile(latest_wheel, "r") as z:
-        metadata_path = f"mdrap_core-{__version__}.dist-info/METADATA"
-        wheel_path = f"mdrap_core-{__version__}.dist-info/WHEEL"
+        metadata_path = f"mdrap-{__version__}.dist-info/METADATA"
+        wheel_path = f"mdrap-{__version__}.dist-info/WHEEL"
         metadata = Parser().parsestr(z.read(metadata_path).decode("utf-8"))
         wheel_metadata = z.read(wheel_path).decode("utf-8")
         assert metadata["Version"] == __version__

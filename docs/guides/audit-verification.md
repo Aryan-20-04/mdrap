@@ -5,7 +5,7 @@ Verify the cryptographic SHA-256 Merkle chain integrity of persisted market data
 
 ## Prerequisites
 - Python 3.10+
-- `mdrap-core` installed
+- `mdrap` installed
 - Access to an MDRAP SQLite database file (`mdrap.db`) or running API service
 
 ## Steps

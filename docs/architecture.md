@@ -72,7 +72,7 @@ The platform converts noisy, delayed, duplicated, and inconsistent market data f
 - **Corrupt-Frame Quarantine Path**: Ingest feeds (`src/mdrap/ws_feed.py`, `src/mdrap/polygon_feed.py`) never silently drop malformed, truncated, or unparseable wire frames. Corrupt payloads are wrapped into `RawEvent(is_malformed=True)` and dispatched through `normalize()`, generating an `INVALID` event quarantined under `SCHEMA_VIOLATION` (Principle #3).
 - **Write-Ahead Raw Archive (`src/mdrap/archive.py`)**: Date- and source-partitioned JSONL logging preserves raw payloads before ingestion.
 
-### 2.2 Quality Engine, Jitter Buffer & Native C Fastpath (`src/mdrap/quality.py`, `src/fastpath.c`, `src/mdrap/fastpath.py`)
+### 2.2 Quality Engine, Jitter Buffer & Native C Fastpath (`src/mdrap/quality.py`, `src/mdrap/fastpath.c`, `src/mdrap/fastpath.py`)
 - Stateful per-`(source, instrument)` evaluation.
 - Classifies into three non-downgradable levels: `VALID` < `SUSPICIOUS` < `INVALID`.
 - Uses Welford's algorithm (`_RollingStats`) for numerically stable rolling mean and standard deviation.
@@ -127,7 +127,7 @@ The platform converts noisy, delayed, duplicated, and inconsistent market data f
 - Tracks rolling bid/ask spread distributions and crossed-quote occurrences.
 - Computes realized price volatility and price range percentages using Welford's online variance algorithm.
 
-### 2.7 In-Place Terminal Visualization & Institutional Exporter (`src/mdrap/terminal_display.py`, `src/mdrap/exporter.py`)
+### 2.7 In-Place Terminal Visualization & Institutional Exporter (`src/mdrap/terminal_display.py`, `src/mdrap/export.py`)
 - **In-Place Terminal HUD**: ANSI cursor repositioning renders live ticker tables and candlestick charts without vertical scrolling or terminal flicker.
 - **Visual Candlestick Charts**: 3-character columns (` █ `, ` │ `, ` ┼ `) with outlier-resilient 10th–90th percentile scaling and synchronized volume histograms.
 - **5-Tab Financial Model Exporter**: Translates market microstructure data into styled Microsoft Excel workbooks (`.xlsx`) or automated CSV report packages.
