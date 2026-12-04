@@ -5,6 +5,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Behavior Changes
+- **SHM vs. TCP Sequence Isolation**: Decoupled `SHMWriter`'s shared-memory ring sequence from `MarketDataDaemon._global_seq` (`src/mdrap/shm.py`, `src/mdrap/service.py`) so SHM `TICK`/`DEPTH` writes allocate contiguous ring sequences independently of TCP broadcasts; TCP L1 subscribers no longer observe unreplayable sequence holes (`gaps_detected == 0`) while SHM consumers keep strictly contiguous ring slots.
+
 ### Phase 1 — Cross-Platform Hardening, Security Fixes & CI Matrix
 - Expanded GitHub Actions `ci.yml` across `ubuntu-latest`, `windows-latest`, and `macos-latest` on Python `3.10`–`3.13` with native C compilation, `HAS_SHM` / `HAS_FASTPATH` assertions, pure-Python fallback parity runs, and `fetch-depth: 0` commit ancestry checks in `.github/workflows/claims-refresh.yml`.
 - Added cross-platform durable `fsync` helper (`src/mdrap/_durability.py`) supporting macOS `F_FULLFSYNC` with fallback and eliminating silent `except Exception: pass` persistence drops (`ingestlog.py`, `pipeline.py`, `journal.py`, `archive.py`).

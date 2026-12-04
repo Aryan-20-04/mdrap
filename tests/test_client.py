@@ -24,7 +24,7 @@ def running_daemon():
         sim_speed_eps=10000.0,
     )
     daemon.start(blocking=False)
-    time.sleep(0.3)
+    assert daemon.wait_ready(timeout=5.0), "MarketDataDaemon failed to become ready"
     yield daemon
     daemon.stop()
     if os.path.exists(db_path):
@@ -124,11 +124,11 @@ def test_client_stream_l1_ticks_with_monotonic_seq(running_daemon):
             assert ev.symbol != ""
             assert ev.event_type == "TICK"
             if i > 0:
-                assert ev.seq > events[i - 1].seq
+                assert ev.seq == events[i - 1].seq + 1
 
         stats = client.stats()
         assert stats["events_received"] >= 10
-        assert stats["gaps_detected"] <= 5
+        assert stats["gaps_detected"] == 0
 
 
 def test_client_stream_l2_depth(running_daemon):

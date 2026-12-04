@@ -322,3 +322,91 @@ def test_shm_writer_close_poisons_epoch_instantly():
         assert reader.check_epoch_valid() is False
     finally:
         reader.close()
+
+
+@pytest.mark.skipif(not HAS_SHM, reason="SharedMemory not available")
+def test_shm_ring_sequences_internally_contiguous_across_tick_and_depth():
+    """Verify SHMWriter auto-allocates strictly contiguous ring sequences across TICK and DEPTH writes."""
+    shm_name = f"test_contig_{os.getpid()}_{time.time_ns()}"
+    writer = SHMWriter(name=shm_name, slot_count=64)
+    reader = SHMReader(name=shm_name)
+
+    try:
+        for idx in range(10):
+            writer.write_tick(
+                seq=None,
+                symbol="AAPL",
+                source="TEST",
+                price=150.0 + idx,
+                size=1.0,
+                status="VALID",
+            )
+            writer.write_depth(
+                seq=None,
+                symbol="AAPL",
+                best_bid=149.9 + idx,
+                best_ask=150.1 + idx,
+                bid_size=10.0,
+                ask_size=10.0,
+                micro_price=150.0 + idx,
+                ofi=0.0,
+                is_crossed=False,
+                exchange_ts=1000.0 + idx,
+                ingest_ts=1000.0 + idx,
+                broadcast_ts=1000.0 + idx,
+                engine_us=1.0,
+            )
+
+        assert reader.read_latest_seq() == 20
+        seen = []
+        for s in range(1, 21):
+            slot = reader.read_slot(s)
+            assert slot is not None, f"Missing contiguous SHM slot at seq={s}"
+            seen.append(slot["seq"])
+        assert seen == list(range(1, 21))
+    finally:
+        reader.close()
+        writer.close()
+
+
+@pytest.mark.skipif(not HAS_SHM, reason="SharedMemory not available")
+def test_daemon_shm_and_tcp_sequences_isolated(tmp_path):
+    """Verify MarketDataDaemon keeps TCP L1 sequences contiguous while SHM ring slots stay internally contiguous."""
+    from mdrap.client import MDRAPClient
+    from mdrap.service import MarketDataDaemon
+
+    shm_name = f"test_iso_{os.getpid()}_{time.time_ns()}"
+    db_path = str(tmp_path / "iso.db")
+    daemon = MarketDataDaemon(
+        host="127.0.0.1",
+        port=0,
+        db_path=db_path,
+        use_live=False,
+        sim_speed_eps=500.0,
+        enable_shm=True,
+        shm_name=shm_name,
+    )
+    daemon.start(blocking=False)
+    assert daemon.wait_ready(timeout=5.0)
+    try:
+        with MDRAPClient(host="127.0.0.1", port=daemon.port, use_shm=False) as client:
+            client.subscribe("ALL")
+            events = list(client.stream(timeout=3.0, max_events=15))
+            assert len(events) == 15
+            for i in range(1, len(events)):
+                assert events[i].seq == events[i - 1].seq + 1
+            assert client.stats()["gaps_detected"] == 0
+
+        reader = SHMReader(name=shm_name)
+        try:
+            head = reader.read_latest_seq()
+            assert head >= 15
+            first_seq = max(1, head - 20)
+            for s in range(first_seq, head + 1):
+                slot = reader.read_slot(s)
+                assert slot is not None, f"SHM hole detected at seq={s}"
+                assert slot["seq"] == s
+        finally:
+            reader.close()
+    finally:
+        daemon.stop()

@@ -26,6 +26,7 @@ import re
 import secrets
 import struct
 import sys
+import threading
 import time
 from dataclasses import dataclass
 
@@ -402,6 +403,8 @@ class SHMWriter:
         self.shm: SharedMemory | None = None
         self.epoch_id = secrets.randbits(64) or 1
         self._head_seq = 0
+        self._next_ring_seq = 1
+        self._seq_lock = threading.Lock()
         self._dropped_ticks = 0
         self._last_heartbeat = 0.0
 
@@ -475,6 +478,22 @@ class SHMWriter:
     def _write_seq(self) -> int:
         return max(0, self._head_seq - 1)
 
+    def _resolve_seq(self, seq: int | None) -> int:
+        """Return explicit seq or allocate the next contiguous SHM ring sequence."""
+        with self._seq_lock:
+            if seq is None:
+                resolved = self._next_ring_seq
+                self._next_ring_seq = resolved + 1
+                return resolved
+            resolved = int(seq)
+            if resolved + 1 > self._next_ring_seq:
+                self._next_ring_seq = resolved + 1
+            return resolved
+
+    def next_seq(self) -> int:
+        """Allocate and return the next contiguous sequence number for this SHM ring."""
+        return self._resolve_seq(None)
+
     def set_watermark_flag(self, active: bool = True) -> None:
         """Set or clear the watermark warning bitflag in Cache Line 2."""
         if not self.shm:
@@ -525,9 +544,9 @@ class SHMWriter:
 
     def write_tick(
         self,
-        seq: int,
-        symbol: str,
-        source: str,
+        seq: int | None = None,
+        symbol: str = "",
+        source: str = "",
         price: float | None = None,
         size: float | None = None,
         bid: float | None = None,
@@ -546,6 +565,7 @@ class SHMWriter:
         """
         if not self.shm:
             return
+        seq = self._resolve_seq(seq)
 
         wire_source = encode_shm_source(source)
         canon_source = "" if source is None else source
@@ -648,19 +668,19 @@ class SHMWriter:
 
     def write_depth(
         self,
-        seq: int,
-        symbol: str,
-        best_bid: float | None,
-        best_ask: float | None,
-        bid_size: float | None,
-        ask_size: float | None,
-        micro_price: float | None,
-        ofi: float | None,
-        is_crossed: bool,
-        exchange_ts: float,
-        ingest_ts: float,
-        broadcast_ts: float,
-        engine_us: float,
+        seq: int | None = None,
+        symbol: str = "",
+        best_bid: float | None = None,
+        best_ask: float | None = None,
+        bid_size: float | None = None,
+        ask_size: float | None = None,
+        micro_price: float | None = None,
+        ofi: float | None = None,
+        is_crossed: bool = False,
+        exchange_ts: float = 0.0,
+        ingest_ts: float = 0.0,
+        broadcast_ts: float = 0.0,
+        engine_us: float = 0.0,
         status: str = "VALID",
     ) -> None:
         """
@@ -668,6 +688,7 @@ class SHMWriter:
         """
         if not self.shm:
             return
+        seq = self._resolve_seq(seq)
 
         slot_idx = seq & self.mask
         offset = HEADER_SIZE + (slot_idx * SLOT_SIZE)
