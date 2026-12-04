@@ -57,8 +57,8 @@ Configure GitHub **Settings -> Rules -> Rulesets -> New branch ruleset** targeti
    - **Disable**: `Rebase and merge`
 4. **Require status checks to pass before merging**:
    - All `CI` matrix jobs (`ubuntu-latest`, `windows-latest`, `macos-latest` across Python `3.10`–`3.13`)
-   - `Timing & Latency Threshold Suite` (`pytest tests/ -m timing`)
    - `wheels` native wheel build verification
+   - **Advisory / Pending Promotion**: `Timing & Latency Threshold Suite` (`pytest tests/ -m timing`) runs visibly on every PR, but must **not** be added to required checks until it passes cleanly across at least 5 CI runs (it becomes a required status check once stable).
 5. **Block force pushes & deletions**: Enabled on `main` (`fetch-depth: 0` already configured across workflows).
 
 ---
