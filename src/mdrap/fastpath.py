@@ -934,6 +934,24 @@ def is_available() -> bool:
     return _C_EXT is not None or _NATIVE_LIB is not None
 
 
+def _resolve_sbe_results_buffer(count: int, out: Any | None) -> Any:
+    """Validate and return caller-supplied `_CFastResult` array or allocate a new one."""
+    if count < 0:
+        raise ValueError(f"count must be non-negative, got {count}")
+    if out is None:
+        return (_CFastResult * count)()
+    if (
+        not isinstance(out, ctypes.Array)
+        or getattr(out, "_type_", None) is not _CFastResult
+    ):
+        raise TypeError("out must be a ctypes Array of _CFastResult elements")
+    if len(out) < count:
+        raise ValueError(
+            f"out buffer capacity {len(out)} is smaller than count {count}"
+        )
+    return out
+
+
 class FastQualityEngine:
     """
     Drop-in replacement for QualityEngine backed by compiled C shared library.
@@ -1595,16 +1613,19 @@ class FastQualityEngine:
         count: int,
         shm_buffer: Any | None = None,
         shm_slot_count: int = 0,
-    ) -> tuple[int, list[_CFastResult]]:
+        out: Any | None = None,
+    ) -> tuple[int, Any]:
         """
         Validate a batch of 128-byte SBE frames directly in native C (GIL released).
         Optionally writes valid ticks directly into the zero-copy shared memory ring buffer.
-        Throughput: >50,000,000 events/sec.
+        Pass a preallocated `(_CFastResult * N)` array via `out` to reuse output memory and
+        avoid per-call buffer allocation overhead.
         """
+        results = _resolve_sbe_results_buffer(count, out)
+
         if not _NATIVE_LIB or not hasattr(_NATIVE_LIB, "fastpath_process_sbe_stream"):
             from .sbe import unpack_sbe_tick
 
-            results = (_CFastResult * count)()
             valid_count = 0
             seen_seqs: set[tuple[str, str, int]] = set()
             for i in range(count):
@@ -1613,11 +1634,13 @@ class FastQualityEngine:
                 res = results[i]
                 if len(frame) < 128:
                     res.status = 2
+                    res._reserved = 0
                     res.reason_mask = 1 << 0
                     continue
                 tick = unpack_sbe_tick(frame)
                 if tick is None:
                     res.status = 2
+                    res._reserved = 0
                     res.reason_mask = 1 << 0
                     continue
                 st = 0
@@ -1670,13 +1693,13 @@ class FastQualityEngine:
                     else:
                         seen_seqs.add(key)
                 res.status = st
+                res._reserved = 0
                 res.reason_mask = rm
                 if st == 0:
                     valid_count += 1
             return valid_count, results
 
         c_buf = (ctypes.c_uint8 * len(sbe_buffer)).from_buffer(sbe_buffer)
-        results = (_CFastResult * count)()
 
         shm_ptr = ctypes.c_void_p(ctypes.addressof(shm_buffer)) if shm_buffer else None
 
