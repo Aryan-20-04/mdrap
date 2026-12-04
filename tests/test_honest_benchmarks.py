@@ -43,7 +43,9 @@ def _make_raw(seq: int) -> RawEvent:
     )
 
 
-def _execute_f01_workloads() -> tuple[list[list[tuple[str, tuple[str, ...]]]], list[float], list[float]]:
+def _execute_f01_workloads() -> tuple[
+    list[list[tuple[str, tuple[str, ...]]]], list[float], list[float]
+]:
     """Run three identical Engine.step workloads and collect decisions and latencies."""
     engine = Engine()
     clock = SystemClock()

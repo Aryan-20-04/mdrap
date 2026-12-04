@@ -123,13 +123,17 @@ def _measure_packed_sbe_stream(
 
 @pytest.mark.slow
 def test_native_sbe_stream_functional_100k():
-    valid_count, _, _ = _measure_packed_sbe_stream(100000, b"MSFT", b"FEEDY", 5000, 420.0)
+    valid_count, _, _ = _measure_packed_sbe_stream(
+        100000, b"MSFT", b"FEEDY", 5000, 420.0
+    )
     assert valid_count == 100000
 
 
 @pytest.mark.timing
 def test_native_sbe_stream_throughput_100k():
-    valid_count, eps, lat_ns = _measure_packed_sbe_stream(100000, b"MSFT", b"FEEDY", 5000, 420.0)
+    valid_count, eps, lat_ns = _measure_packed_sbe_stream(
+        100000, b"MSFT", b"FEEDY", 5000, 420.0
+    )
     assert valid_count == 100000
     assert eps > 5000000.0, f"Throughput was {eps:,.0f} eps (expected >5,000,000)"
     assert lat_ns < 200.0, f"Latency was {lat_ns:.1f} ns (expected <200 ns)"
@@ -137,13 +141,17 @@ def test_native_sbe_stream_throughput_100k():
 
 @pytest.mark.slow
 def test_native_sbe_stream_functional_500k():
-    valid_count, _, _ = _measure_packed_sbe_stream(500000, b"NVDA", b"FEEDZ", 200000, 130.0)
+    valid_count, _, _ = _measure_packed_sbe_stream(
+        500000, b"NVDA", b"FEEDZ", 200000, 130.0
+    )
     assert valid_count == 500000
 
 
 @pytest.mark.timing
 def test_native_sbe_stream_throughput_500k():
-    valid_count, eps, _ = _measure_packed_sbe_stream(500000, b"NVDA", b"FEEDZ", 200000, 130.0)
+    valid_count, eps, _ = _measure_packed_sbe_stream(
+        500000, b"NVDA", b"FEEDZ", 200000, 130.0
+    )
     assert valid_count == 500000
     assert eps > 10000000.0, f"Throughput was {eps:,.0f} eps (expected >10M eps)"
 

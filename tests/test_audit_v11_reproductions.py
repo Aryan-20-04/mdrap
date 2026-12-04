@@ -557,9 +557,7 @@ def test_e13_snapshot_holds_lock_measurement_timing():
     submit_latencies, _ = _run_e13_snapshot_lock_free()
     assert len(submit_latencies) > 0
     p99 = submit_latencies[int(len(submit_latencies) * 0.99)]
-    assert p99 < 150.0, (
-        f"Submit latency during snapshot exceeded target: {p99:.2f}ms"
-    )
+    assert p99 < 150.0, f"Submit latency during snapshot exceeded target: {p99:.2f}ms"
 
 
 def test_e14_json_dumps_overhead_in_submit():
