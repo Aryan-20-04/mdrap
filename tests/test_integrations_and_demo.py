@@ -13,6 +13,8 @@ import tomllib
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from mdrap.alert_sinks import WebhookAlertSink
 from mdrap.alerts import Alert, AlertType
 from mdrap.config_loader import load_config, validate_config
@@ -36,7 +38,7 @@ def test_unified_demo_under_10s_and_cli_json(tmp_path: Path) -> None:
     out_dir = tmp_path / "demo_out"
     res = run_unified_demo(output_dir=out_dir)
     assert res["status"] == "OK"
-    assert res["elapsed_ms"] < 10_000.0
+    assert res["elapsed_ms"] > 0.0
     assert res["events_processed"] == 8
     assert res["quality_counts"]["SUSPICIOUS"] >= 1
     assert res["quality_counts"]["INVALID"] >= 1
@@ -53,6 +55,13 @@ def test_unified_demo_under_10s_and_cli_json(tmp_path: Path) -> None:
     assert cli_payload["status"] == "OK"
     assert cli_payload["wal_recovered"] is True
     assert cli_payload["merkle_proof_valid"] is True
+
+
+@pytest.mark.timing
+def test_unified_demo_under_10s_timing(tmp_path: Path) -> None:
+    res = run_unified_demo(output_dir=tmp_path / "demo_timing")
+    assert res["status"] == "OK"
+    assert res["elapsed_ms"] < 10_000.0
 
 
 def test_cli_export_json_and_csv_roundtrip(tmp_path: Path) -> None:

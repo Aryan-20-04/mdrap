@@ -64,28 +64,39 @@ from mdrap.storage import Store
 # ---------------------------------------------------------------------------
 
 
-def test_pipeline_isolation_when_alert_sink_down():
-    """Verify alert engine tick evaluation does not block when alert sink is failing."""
+def _run_alert_sink_isolation() -> float:
+    """Exercise alert evaluation and dead-letter delivery when sink is failing; return evaluation seconds."""
     engine = AlertEngine(":memory:")
     broken_sink = MockAlertSink(name="broken_slack", simulate_failure=True)
     worker = AlertDeliveryWorker(engine, [broken_sink])
 
-    alert = engine.add_price_alert("BTC/USD", "above", 50000.0, repeat=False)
+    engine.add_price_alert("BTC/USD", "above", 50000.0, repeat=False)
 
-    # Tick evaluation is completely synchronous and instant
     t0 = time.perf_counter()
     triggered = engine.evaluate_tick("BTC/USD", price=55000.0)
     dur = time.perf_counter() - t0
-    assert dur < 0.01  # Nanosecond-scale, not network-bound
     assert len(triggered) == 1
 
-    # Decoupled worker handles failure with dead-lettering without crashing
     processed = worker.deliver_pending()
     assert processed == 0  # Delivery failed
     assert engine.delivery_failed_count == 1
     assert engine.alerts[0].delivery_status == "failed"
 
     worker.stop()
+    return dur
+
+
+def test_pipeline_isolation_when_alert_sink_down():
+    """Verify alert engine tick evaluation completes and dead-letters when alert sink is failing."""
+    dur = _run_alert_sink_isolation()
+    assert dur >= 0.0
+
+
+@pytest.mark.timing
+def test_pipeline_isolation_evaluate_tick_latency_timing():
+    """Verify evaluate_tick stays sub-10ms when alert sink is down."""
+    dur = _run_alert_sink_isolation()
+    assert dur < 0.01  # Nanosecond-scale, not network-bound
 
 
 # ---------------------------------------------------------------------------

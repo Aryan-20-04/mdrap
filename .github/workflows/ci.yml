@@ -59,11 +59,11 @@ jobs:
           path: artifacts/platform_summary.json
 
       - name: Run Full Core Test Suite
-        run: python -m pytest tests/ -q --timeout=120 --tb=short
+        run: python -m pytest tests/ -m "not slow and not network and not timing" -q --timeout=120 --tb=short
 
       - name: Run Slow & Parity Matrix Suite
         run: |
-          python -m pytest tests/ -m slow -q --timeout=180 --tb=short
+          python -m pytest tests/ -m "slow and not timing" -q --timeout=180 --tb=short
         continue-on-error: false
 
       - name: Run Test Suite (Pure Python Fallback Parity)
@@ -84,3 +84,27 @@ jobs:
 
       - name: Micro-Benchmark Smoke Check
         run: python benchmarks/micro_ffi.py --iterations 100000 --runs 2
+
+  timing:
+    name: Timing & Latency Threshold Suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,audit,api]" duckdb pyarrow uvicorn
+          python -m pip install -e "./contrib[all]"
+
+      - name: Compile C Native Accelerator
+        run: python build_fastpath.py
+
+      - name: Run Wall-Clock Timing Suite
+        run: python -m pytest tests/ -m timing -v --timeout=120 --tb=short

@@ -154,13 +154,12 @@ def test_shm_ring_buffer_wraparound():
     writer.close()
 
 
-@pytest.mark.skipif(not HAS_SHM, reason="SharedMemory not available")
-def test_shm_stream_generator_sub_microsecond():
+def _run_shm_stream_generator_sample() -> float:
+    """Write and stream 50 SHM events, returning average read nanoseconds per slot."""
     shm_name = "test_mdrap_stream"
     writer = SHMWriter(name=shm_name, slot_count=512)
     reader = SHMReader(name=shm_name)
     try:
-        # Pre-write 50 events
         for i in range(1, 51):
             writer.write_tick(
                 seq=i,
@@ -187,12 +186,25 @@ def test_shm_stream_generator_sub_microsecond():
         elapsed_ns = time.perf_counter_ns() - t0
 
         assert len(events) == 50
-        avg_ns_per_read = elapsed_ns / 50.0
-        # Average read latency per slot should be well under 1 millisecond (typically < 1-5µs locally, but accounts for cloud VM scheduler jitter)
-        assert avg_ns_per_read < 1_000_000, f"Read latency was {avg_ns_per_read} ns"
+        return elapsed_ns / 50.0
     finally:
         reader.close()
         writer.close()
+
+
+@pytest.mark.skipif(not HAS_SHM, reason="SharedMemory not available")
+def test_shm_stream_generator_sub_microsecond():
+    """Verify SHMReader.stream() delivers all 50 pre-written frames cleanly."""
+    avg_ns = _run_shm_stream_generator_sample()
+    assert avg_ns > 0.0
+
+
+@pytest.mark.timing
+@pytest.mark.skipif(not HAS_SHM, reason="SharedMemory not available")
+def test_shm_stream_generator_sub_microsecond_timing():
+    """Verify SHMReader.stream() average per-slot latency stays under 1 ms."""
+    avg_ns_per_read = _run_shm_stream_generator_sample()
+    assert avg_ns_per_read < 1_000_000, f"Read latency was {avg_ns_per_read} ns"
 
 
 @pytest.mark.skipif(not HAS_SHM, reason="SharedMemory not available")

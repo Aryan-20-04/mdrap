@@ -24,8 +24,8 @@ def test_automated_read_only_ast_scan():
     assert len(violations) == 0
 
 
-def test_resource_consumption_and_cpu_overhead():
-    """Profile CPU and RAM overhead over 10,000 ingested quotes to ensure sidecar safety."""
+def _run_10k_profile() -> tuple[float, float, int]:
+    """Run 10,000 normalization + quality + provenance events and return latency, RSS delta, and count."""
     process = psutil.Process(os.getpid())
     rss_initial_mb = process.memory_info().rss / (1024 * 1024)
 
@@ -56,16 +56,25 @@ def test_resource_consumption_and_cpu_overhead():
     elapsed = time.perf_counter() - t0
     rss_final_mb = process.memory_info().rss / (1024 * 1024)
     rss_growth_mb = rss_final_mb - rss_initial_mb
-
     per_event_us = (elapsed / 10_000) * 1_000_000.0
     throughput_eps = 10_000 / elapsed
 
     print(f"\nThroughput: {throughput_eps:.0f} events/sec")
     print(f"Per-Event Processing Overhead: {per_event_us:.2f} µs")
     print(f"Memory RSS Growth: {rss_growth_mb:.2f} MB")
+    store.close()
+    return per_event_us, rss_growth_mb, 10_000
 
-    # Sidecar overhead invariants:
-    # 1. Processing must complete in < 250 µs per event in pure Python
-    assert per_event_us < 250.0
-    # 2. Total memory growth for 10,000 events in memory ring must be < 50 MB
+
+def test_resource_consumption_and_cpu_overhead():
+    """Verify RSS overhead over 10,000 ingested quotes stays bounded."""
+    _, rss_growth_mb, count = _run_10k_profile()
+    assert count == 10_000
     assert rss_growth_mb < 50.0
+
+
+@pytest.mark.timing
+def test_resource_consumption_and_cpu_overhead_timing():
+    """Verify per-event CPU processing time stays under 250 us in pure Python."""
+    per_event_us, _, _ = _run_10k_profile()
+    assert per_event_us < 250.0

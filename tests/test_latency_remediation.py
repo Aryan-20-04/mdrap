@@ -138,10 +138,15 @@ def test_monotonic_latency_tracker_all_four_stages():
 
 
 def test_measure_clock_overhead():
-    """Verify that host time.perf_counter_ns() overhead is measured and documented."""
+    """Verify that host time.perf_counter_ns() overhead measurement runs and reports positive counters."""
     res = measure_clock_overhead(iterations=5000)
     assert res["iterations"] == 5000
     assert res["total_elapsed_ns"] > 0
-    # On modern CPUs, perf_counter_ns overhead is typically < 100 ns (< 0.1 us)
     assert res["overhead_per_call_ns"] > 0
+
+
+@pytest.mark.timing
+def test_measure_clock_overhead_timing():
+    """Verify host perf_counter_ns() overhead per call stays under 10 us."""
+    res = measure_clock_overhead(iterations=5000)
     assert res["overhead_per_call_us"] < 10.0  # Safe sanity bound

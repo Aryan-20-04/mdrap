@@ -310,12 +310,12 @@ def test_p0b_saturate_projection_queue_raises():
         shutil.rmtree(td, ignore_errors=True)
 
 
-def test_p0b_external_sqlite_lock_does_not_block_engine_submit():
+def _run_p0b_external_lock_submit() -> float:
+    """Exercise engine.submit() under an external SQLite lock, verify recovery, and return submit ms."""
     td = _td()
     db_path = os.path.join(td, "proj.db")
     try:
         engine = Engine(path=td, db_path=db_path)
-        # Warm up
         engine.submit(
             RawEvent(
                 source="A",
@@ -329,12 +329,10 @@ def test_p0b_external_sqlite_lock_does_not_block_engine_submit():
         )
         engine.flush()
 
-        # Acquire exclusive lock on SQLite DB from an external connection
         ext_conn = sqlite3.connect(db_path)
         ext_conn.execute("BEGIN EXCLUSIVE;")
 
         try:
-            # Measure latency of engine.submit while SQLite is held locked
             t0 = time.perf_counter()
             dec = engine.submit(
                 RawEvent(
@@ -348,24 +346,34 @@ def test_p0b_external_sqlite_lock_does_not_block_engine_submit():
                 )
             )
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
-
-            # Submission must NOT block indefinitely on SQLite write lock!
-            assert elapsed_ms < 100.0, (
-                f"Submit took too long ({elapsed_ms:.2f}ms) while projection locked"
-            )
             assert dec.offset == 1
             assert engine.state.event_count == 2
         finally:
             ext_conn.execute("ROLLBACK;")
             ext_conn.close()
 
-        # After releasing external lock, flushing catches up projection cleanly
         engine.flush()
         assert engine._default_sqlite_proj.checkpoint() == 1
         assert engine._default_sqlite_proj.count_canonical() == 2
+        return elapsed_ms
     finally:
         engine.close()
         shutil.rmtree(td, ignore_errors=True)
+
+
+def test_p0b_external_sqlite_lock_does_not_block_engine_submit():
+    """Verify submit() succeeds and catches up projection cleanly across an external SQLite lock."""
+    elapsed_ms = _run_p0b_external_lock_submit()
+    assert elapsed_ms >= 0.0
+
+
+@pytest.mark.timing
+def test_p0b_external_sqlite_lock_submit_latency_timing():
+    """Verify submit() does not block on SQLite lock beyond 100ms."""
+    elapsed_ms = _run_p0b_external_lock_submit()
+    assert elapsed_ms < 100.0, (
+        f"Submit took too long ({elapsed_ms:.2f}ms) while projection locked"
+    )
 
 
 def test_p0b_stop_engine_while_projection_pending():

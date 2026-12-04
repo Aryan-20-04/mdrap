@@ -215,7 +215,7 @@ def gate_core_unit_tests():
         "pytest",
         "tests/",
         "-m",
-        "not slow and not network",
+        "not slow and not network and not timing",
         "-k",
         "not next_pieces and not integration and not phase8",
         f"--junitxml={xml_out}",

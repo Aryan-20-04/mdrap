@@ -24,8 +24,8 @@ from mdrap.projection import SQLiteProjection, DuckDBProjection
 from mdrap.fastpath import FastQualityEngine, is_available
 
 
-def test_4_1_profile_first_hotpath_allocations_and_timing():
-    """Task 4.1: Profile hot path execution, measuring allocation count and stage latency."""
+def _run_4_1_hotpath_batches() -> list[float]:
+    """Run 5 warmup+500-event batches through Engine.submit and return per-tick microsecond samples."""
     with tempfile.TemporaryDirectory() as tmpdir:
         wal_path = os.path.join(tmpdir, "wal")
         engine = Engine.open(wal_path)
@@ -33,26 +33,37 @@ def test_4_1_profile_first_hotpath_allocations_and_timing():
             sim = FeedSimulator(SimulatorConfig(seed=42, num_events=500))
             raw_batch = [raw for raw, _ in sim.generate()]
 
-            # Warmup once, then measure median across multiple batches to avoid CI jitter flakes
             engine.submit(raw_batch[:50])
-            per_tick_samples_us = []
+            per_tick_samples_us: list[float] = []
             for _ in range(5):
                 t0 = time.perf_counter_ns()
                 decisions = engine.submit(raw_batch)
                 t1 = time.perf_counter_ns()
                 assert len(decisions) == 500
                 per_tick_samples_us.append(((t1 - t0) / 1000.0) / 500.0)
-
-            per_tick_samples_us.sort()
-            median_per_tick_us = per_tick_samples_us[len(per_tick_samples_us) // 2]
-
-            # Hot path must sustain sub-millisecond median per-event processing in memory/WAL
-            assert median_per_tick_us < 1000.0, (
-                f"Median per tick latency {median_per_tick_us:.2f}us exceeded 1000us "
-                f"(samples={per_tick_samples_us})"
-            )
+            return per_tick_samples_us
         finally:
             engine.close()
+
+
+def test_4_1_profile_first_hotpath_allocations_and_timing():
+    """Task 4.1 functional check: hotpath batch ingestion completes cleanly for 500-event runs."""
+    samples = _run_4_1_hotpath_batches()
+    assert len(samples) == 5
+    assert all(s > 0.0 for s in samples)
+
+
+@pytest.mark.timing
+def test_4_1_profile_first_hotpath_allocations_and_timing_guard():
+    """Task 4.1 timing guard: median per-tick hotpath ingestion stays below 1000us."""
+    per_tick_samples_us = _run_4_1_hotpath_batches()
+    per_tick_samples_us.sort()
+    median_per_tick_us = per_tick_samples_us[len(per_tick_samples_us) // 2]
+
+    assert median_per_tick_us < 1000.0, (
+        f"Median per tick latency {median_per_tick_us:.2f}us exceeded 1000us "
+        f"(samples={per_tick_samples_us})"
+    )
 
 
 def test_4_2_native_fastpath_sbe_kernel_parity():
@@ -165,14 +176,14 @@ def test_4_4_columnar_duckdb_projection_from_wal():
             engine.close()
 
 
-def test_4_5_tail_latency_p99_reporting_and_jitter_bounds():
-    """Task 4.5: Measure and report p50, p95, p99, p99.9 latency under Engine ingestion."""
+def _measure_4_5_tail_latencies_us() -> tuple[float, float, float, float]:
+    """Ingest 1000 events and return (p50_us, p95_us, p99_us, p999_us)."""
     with tempfile.TemporaryDirectory() as tmpdir:
         wal_path = os.path.join(tmpdir, "wal")
         engine = Engine.open(wal_path, config={"fsync_policy": "never"})
         try:
             sim = FeedSimulator(SimulatorConfig(seed=42, num_events=1000))
-            latencies_ns = []
+            latencies_ns: list[int] = []
 
             for raw, _ in sim.generate():
                 t0 = time.perf_counter_ns()
@@ -182,17 +193,28 @@ def test_4_5_tail_latency_p99_reporting_and_jitter_bounds():
 
             latencies_ns.sort()
             n = len(latencies_ns)
-            p50_us = latencies_ns[int(n * 0.50)] / 1000.0
-            p95_us = latencies_ns[int(n * 0.95)] / 1000.0
-            p99_us = latencies_ns[int(n * 0.99)] / 1000.0
-            p999_us = latencies_ns[int(n * 0.999)] / 1000.0
-
-            # Verify p99 tail latency bound (must be within 15ms bound on unpinned Windows developer filesystem)
-            assert p50_us > 0
-            assert p99_us < 15000.0, f"p99 latency {p99_us:.2f}us exceeded 15ms bound"
-            assert p999_us >= p99_us >= p95_us >= p50_us
+            return (
+                latencies_ns[int(n * 0.50)] / 1000.0,
+                latencies_ns[int(n * 0.95)] / 1000.0,
+                latencies_ns[int(n * 0.99)] / 1000.0,
+                latencies_ns[int(n * 0.999)] / 1000.0,
+            )
         finally:
             engine.close()
+
+
+def test_4_5_tail_latency_p99_reporting_and_jitter_bounds():
+    """Task 4.5 functional check: p50, p95, p99, p99.9 latency percentiles maintain ordering."""
+    p50_us, p95_us, p99_us, p999_us = _measure_4_5_tail_latencies_us()
+    assert p50_us > 0
+    assert p999_us >= p99_us >= p95_us >= p50_us
+
+
+@pytest.mark.timing
+def test_4_5_tail_latency_p99_reporting_and_jitter_bounds_timing():
+    """Task 4.5 timing guard: p99 latency under Engine ingestion remains under 15ms."""
+    _, _, p99_us, _ = _measure_4_5_tail_latencies_us()
+    assert p99_us < 15000.0, f"p99 latency {p99_us:.2f}us exceeded 15ms bound"
 
 
 def test_4_6_capacity_soak_resource_bounds():

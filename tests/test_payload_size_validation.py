@@ -81,6 +81,7 @@ def test_payload_size_container_safety_depth_and_lists():
     assert est > 1000
 
 
+@pytest.mark.timing
 def test_payload_size_hot_path_performance_microbench():
     """Verify scalar estimation executes in < 2 microseconds per event (sub-microsecond hot path)."""
     payload = {

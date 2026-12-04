@@ -145,7 +145,7 @@ def run_test_count(
         "pytest",
         "tests/",
         "-m",
-        "not slow and not network",
+        "not slow and not network and not timing",
         "-q",
         "--tb=short",
     ]

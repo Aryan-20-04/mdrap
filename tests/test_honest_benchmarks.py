@@ -43,22 +43,16 @@ def _make_raw(seq: int) -> RawEvent:
     )
 
 
-def test_f01_benchmark_reproducibility():
-    """F-01: Three consecutive runs on the same machine show stable p50 (+-10%) and p99 (+-25%)."""
+def _execute_f01_workloads() -> tuple[list[list[tuple[str, tuple[str, ...]]]], list[float], list[float]]:
+    """Run three identical Engine.step workloads and collect decisions and latencies."""
     engine = Engine()
     clock = SystemClock()
 
-    # 1. Warm-up Phase: Run 1,000 iterations to allow CPU frequency governor, memory allocation arenas,
-    # and PEP 659 adaptive interpreter bytecode specialization to fully stabilize before measurement.
     warmup_events = [_make_raw(i) for i in range(1000)]
     st_warmup = engine.create_initial_state()
     for ev in warmup_events:
         st_warmup, _ = engine.step(st_warmup, ev, clock, offset=ev.payload["sequence"])
 
-    # 2. Identical Workload Setup: Pre-generate events outside the timing loop to isolate
-    # engine.step() latency from RawEvent dataclass allocation and dictionary instantiation.
-    # Use Median-of-Batches (3 batches x 400 events = 1,200 events) for robust noise rejection
-    # against transient OS scheduler preemption spikes on shared virtual machine runners.
     num_batches = 3
     batch_size = 400
     batches = [
@@ -67,29 +61,24 @@ def test_f01_benchmark_reproducibility():
     ]
     preheat_events = [_make_raw(9000 + i) for i in range(100)]
 
-    run_p50s = []
-    run_p99s = []
-    run_decisions = []
+    run_p50s: list[float] = []
+    run_p99s: list[float] = []
+    run_decisions: list[list[tuple[str, tuple[str, ...]]]] = []
 
-    for run_idx in range(3):
-        # 3. Preheat: Execute a brief burst right before measurement to keep CPU frequency boosted
+    for _ in range(3):
         st_pre = engine.create_initial_state()
         for ev in preheat_events:
             st_pre, _ = engine.step(st_pre, ev, clock, offset=ev.payload["sequence"])
 
-        # Collect garbage before each run to ensure pymalloc pools start clean and recycled.
-        # Note: We do NOT call gc.disable() because engine.step() creates Transaction and Decision
-        # objects; disabling GC starves pymalloc pools and triggers synchronous OS kernel page-fault
-        # mmap/VirtualAlloc allocations during later runs, destroying timing reproducibility.
         gc.collect()
 
         st = engine.create_initial_state()
-        batch_p50s = []
-        all_run_latencies = []
-        decisions = []
+        batch_p50s: list[float] = []
+        all_run_latencies: list[float] = []
+        decisions: list[tuple[str, tuple[str, ...]]] = []
 
         for batch in batches:
-            batch_latencies = []
+            batch_latencies: list[float] = []
             for ev in batch:
                 t0 = time.perf_counter_ns()
                 st, dec = engine.step(st, ev, clock, offset=ev.payload["sequence"])
@@ -109,16 +98,26 @@ def test_f01_benchmark_reproducibility():
         run_decisions.append(decisions)
 
     engine.close()
+    return run_decisions, run_p50s, run_p99s
 
-    # 4. Assert Deterministic Functional Output directly: All runs must produce identical decisions
+
+def test_f01_benchmark_reproducibility():
+    """F-01 functional determinism: identical workloads yield identical Engine.step decisions."""
+    run_decisions, _, _ = _execute_f01_workloads()
     assert run_decisions[0] == run_decisions[1] == run_decisions[2], (
         "Runs produced non-deterministic engine decisions across identical workloads"
     )
 
+
+@pytest.mark.timing
+def test_f01_benchmark_reproducibility_timing():
+    """F-01 wall-clock stability: three consecutive runs stay within p50/p99 drift bounds."""
+    run_decisions, run_p50s, run_p99s = _execute_f01_workloads()
+    assert run_decisions[0] == run_decisions[1] == run_decisions[2]
+
     mean_p50 = sum(run_p50s) / len(run_p50s)
     mean_p99 = sum(run_p99s) / len(run_p99s)
 
-    # 5. Assert Performance Measurement Stability
     for p50 in run_p50s:
         rel_diff = abs(p50 - mean_p50) / mean_p50
         assert rel_diff <= 0.35, (
@@ -241,17 +240,16 @@ def test_f05_regression_guard(bench_json_path: Path):
     )
 
 
-def test_f06_step_latency_guard():
-    """F-06: Direct Engine.step() benchmark adheres to sub-50 us p50 threshold."""
+def _measure_f06_step_latencies() -> tuple[list[float], int]:
+    """Execute 500 Engine.step() calls after warmup and return sorted latencies and final offset."""
     engine = Engine()
     clock = SystemClock()
     st = engine.state
 
-    # Warmup
     for i in range(50):
         st, _ = engine.step(st, _make_raw(i), clock, offset=i)
 
-    latencies_us = []
+    latencies_us: list[float] = []
     for i in range(500):
         t0 = time.perf_counter_ns()
         st, _ = engine.step(st, _make_raw(100 + i), clock, offset=100 + i)
@@ -260,6 +258,21 @@ def test_f06_step_latency_guard():
 
     engine.close()
     latencies_us.sort()
+    return latencies_us, st.event_count
+
+
+def test_f06_step_latency_functional():
+    """F-06 functional check: Engine.step() executes 500 events cleanly without errors."""
+    latencies_us, event_count = _measure_f06_step_latencies()
+    assert len(latencies_us) == 500
+    assert event_count == 550
+    assert latencies_us[0] > 0.0
+
+
+@pytest.mark.timing
+def test_f06_step_latency_guard():
+    """F-06 timing guard: Direct Engine.step() benchmark adheres to sub-100 us p50 threshold."""
+    latencies_us, _ = _measure_f06_step_latencies()
     p50 = percentile(latencies_us, 0.50)
     assert p50 < 100.0, (
         f"Engine.step() live p50 latency too high: {p50:.2f} us (threshold: 100.0 us)"

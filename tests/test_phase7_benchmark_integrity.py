@@ -97,12 +97,11 @@ def test_f02_f03_failover_results_consistent_with_raw_samples(tmp_path) -> None:
     assert abs(actual_stages["p99"] - round(expected_p99, 2)) <= 0.05
 
 
-def test_single_node_wal_recovery_reproducibility(tmp_path) -> None:
-    """Verify single-node WAL crash recovery timing and complete record restoration."""
+def _run_wal_recovery_500(tmp_path) -> tuple[int, float]:
+    """Write 500 records to IngestLog, reopen, and return (next_offset, elapsed_ms)."""
     wal_dir = tmp_path / "bench_wal"
     log = IngestLog(str(wal_dir), max_segment_bytes=16 * 1024)
 
-    # Write 500 records
     for i in range(500):
         log.append(
             RawEvent(
@@ -119,12 +118,24 @@ def test_single_node_wal_recovery_reproducibility(tmp_path) -> None:
         )
     log.close()
 
-    # Reopen and time recovery
     t0 = time.perf_counter()
     recovered = IngestLog(str(wal_dir), max_segment_bytes=16 * 1024)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
-
-    assert recovered.next_offset == 500
-    assert elapsed_ms > 0.0
-    assert elapsed_ms < 5000.0  # Under 5 seconds for 500 events
+    next_offset = recovered.next_offset
     recovered.close()
+    return next_offset, elapsed_ms
+
+
+def test_single_node_wal_recovery_reproducibility(tmp_path) -> None:
+    """Verify single-node WAL crash recovery restores all 500 records cleanly."""
+    next_offset, elapsed_ms = _run_wal_recovery_500(tmp_path)
+    assert next_offset == 500
+    assert elapsed_ms > 0.0
+
+
+@pytest.mark.timing
+def test_single_node_wal_recovery_reproducibility_timing(tmp_path) -> None:
+    """Verify single-node WAL crash recovery for 500 events finishes under 5 seconds."""
+    next_offset, elapsed_ms = _run_wal_recovery_500(tmp_path)
+    assert next_offset == 500
+    assert elapsed_ms < 5000.0  # Under 5 seconds for 500 events

@@ -423,13 +423,12 @@ class TestDisasterRecoveryRunbook:
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
-    def test_engine_snapshot_and_tail_recovery_sla(self):
-        """Verify engine state snapshot serialization and disaster recovery speed (< 500ms) with realistic multi-thousand event state."""
+    def _run_snapshot_and_tail_recovery(self) -> float:
+        """Execute snapshot + tail WAL recovery and return recovery duration in seconds."""
         import copy
 
         temp_dir = tempfile.mkdtemp(prefix="mdrap_phase10_snapshot_")
         try:
-            # 1. Run engine, ingest 5,000 realistic multi-instrument events across multiple venues
             engine = Engine.open(
                 temp_dir, config=EngineConfig(wal_dir=temp_dir, fsync_policy="never")
             )
@@ -470,12 +469,10 @@ class TestDisasterRecoveryRunbook:
             engine.submit(batch_events)
             assert engine.state.event_count == 5000
 
-            # 2. Save snapshot of engine state to WAL directory
             snap_meta = engine.save_snapshot(prune_obsolete_segments=False)
             assert snap_meta["snapshot_offset"] == 4999
             assert os.path.exists(snap_meta["path"])
 
-            # 3. Ingest 500 uncompacted tail events after the snapshot
             tail_events = []
             for i in range(5000, 5500):
                 inst = instruments[i % len(instruments)]
@@ -500,19 +497,12 @@ class TestDisasterRecoveryRunbook:
             expected_state = copy.deepcopy(engine.state)
             engine.close()
 
-            # 4. Benchmark Disaster Recovery: bounded startup from snapshot + tail log replay
             t0 = time.perf_counter()
             recovered_engine = Engine.open(
                 temp_dir, config=EngineConfig(wal_dir=temp_dir, fsync_policy="never")
             )
             recovery_time_s = time.perf_counter() - t0
 
-            # SLA: Recovery completes in < 500ms
-            assert recovery_time_s < 0.500, (
-                f"Disaster recovery took {recovery_time_s:.3f}s (SLA < 0.500s)"
-            )
-
-            # Verify exact state identity after snapshot restore + tail replay
             assert recovered_engine.state.event_count == 5500
             assert recovered_engine.state.counts == expected_state.counts
             assert recovered_engine.state.bbo_state == expected_state.bbo_state
@@ -521,5 +511,19 @@ class TestDisasterRecoveryRunbook:
             )
 
             recovered_engine.close()
+            return recovery_time_s
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
+
+    def test_engine_snapshot_and_tail_recovery_sla(self):
+        """Verify engine state snapshot serialization and exact tail WAL disaster recovery identity."""
+        recovery_time_s = self._run_snapshot_and_tail_recovery()
+        assert recovery_time_s > 0.0
+
+    @pytest.mark.timing
+    def test_engine_snapshot_and_tail_recovery_sla_timing(self):
+        """Verify snapshot + tail WAL disaster recovery finishes within 500ms."""
+        recovery_time_s = self._run_snapshot_and_tail_recovery()
+        assert recovery_time_s < 0.500, (
+            f"Disaster recovery took {recovery_time_s:.3f}s (SLA < 0.500s)"
+        )

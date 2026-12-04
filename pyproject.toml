@@ -153,6 +153,13 @@ include = ["mdrap", "mdrap.*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
+addopts = ["--strict-markers", "-m", "not slow and not network and not timing"]
+markers = [
+    "slow: marks tests as slow (stress/throughput/soak — deselected by default, run with pytest -m slow)",
+    "network: marks tests that require external network access (deselected by default, run with pytest -m network)",
+    "native: marks tests that inherently require compiled native C fastpath/SHM binaries",
+    "timing: marks wall-clock latency, drift, and throughput threshold tests (deselected by default, run with pytest -m timing)",
+]
 filterwarnings = [
     "ignore:.*PytestDeprecationWarning.*:DeprecationWarning",
     "ignore:.*pytest_asyncio.*:DeprecationWarning",
