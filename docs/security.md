@@ -95,3 +95,4 @@ Where:
 - **Loopback Default**: API and daemon bind to `127.0.0.1` by default to avoid unintended exposure on public network interfaces.
 - **Shared Memory Permissions**: POSIX shared memory segments created by `mdrap.shm` are opened with mode `0600` (read/write restricted exclusively to the process owner user ID).
 - **Socket Backpressure Defense**: Saturated sockets drop oldest unconsumed frames with explicit drop counters (`_drop_count`), preventing out-of-memory denial-of-service across the engine.
+- **Quarantine Classification (`SECURITY_REJECT` vs. `MALFORMED`)**: Payload sanitizer failures, missing or invalid HMAC signatures, and authentication gate denials quarantine the event as `INVALID` with reason `SECURITY_REJECT` (`MD015`, bit 14, `0x4000`). Legacy `MALFORMED` (`MD009`, bit 8, `0x0100`) remains in [`Reason`](../src/mdrap/models.py) for unparseable wire frames and backward-compatible verification/replay of pre-switch quarantine and audit records.

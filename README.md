@@ -16,7 +16,7 @@ A deterministic, high-throughput market data validation, normalization, and cryp
 [![Tests](https://img.shields.io/badge/tests-1500%2B%20passing-10b981?style=flat-square)](tests/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-8b5cf6?style=flat-square)](LICENSE)
 [![Language](https://img.shields.io/badge/language-Python%20%7C%20C%20(AVX2)-6366f1?style=flat-square)](src/mdrap/fastpath.c)
-[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-334155?style=flat-square)](#installation)
+[![Platform](https://img.shields.io/badge/platform-Windows%20verified%20%7C%20Linux%20%26%20macOS%20pending%20CI-334155?style=flat-square)](#installation)
 
 [**Quickstart**](#quickstart--demo) &nbsp;•&nbsp; [**Architecture**](docs/architecture.md) &nbsp;•&nbsp; [**API Reference**](docs/api.md) &nbsp;•&nbsp; [**CLI Reference**](docs/cli-reference.md) &nbsp;•&nbsp; [**Benchmarks**](docs/benchmarks.md) &nbsp;•&nbsp; [**Security Model**](docs/security.md)
 
@@ -127,7 +127,7 @@ python tools/verify_evidence.py demo/output/evidence_inc-*.json
 ## Installation & 5-Second Quickstart
 
 ```bash
-pip install mdrap        # Prebuilt native wheels on Linux, Windows, macOS
+pip install mdrap        # Source build verified on Windows; prebuilt Linux/Windows/macOS wheels pending CI
 mdrap quickstart         # Runs bundled sample ticks -> quarantine -> WAL recovery (<1s)
 mdrap doctor             # Verifies C accelerator, live SHM v3 roundtrip & fsync durability
 ```
@@ -156,20 +156,22 @@ docker run --rm -it -p 8000:8000 mdrap:latest mdrap doctor
 
 ## Performance Benchmarks (v6.0.8)
 
-All figures are measured on committed benchmark hardware (12-core host, Windows 11 Enterprise AMD64 / Ubuntu 22.04 LTS parity) and trace directly to reproducible runs in `benchmarks/`.
-
-| Stage / Tier | Scope / Conditions | p50 Latency | p99 Latency | Throughput (EPS) | Reproduce Command |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Isolated Native C Kernel** | Peak tick evaluation & SBE decode (`fastpath.c`) | 22.9 ns | 22.9 ns | **43,673,843** | `python benchmarks/bench_scale.py` |
-| **Native C Fastpath Pipeline** | Integrated Normalization + 15 Rules + Reconcile | 47.2 µs | 84.9 µs | **11,918.5** | `python cli.py benchmark --events 10000` |
-| **Pure Python Fallback Parity** | In-memory normalization, 15 rules, dedup | 80.6 µs | 377.2 µs | **5,635.4** | `python cli.py benchmark --events 10000` |
-| **Shared Memory IPC Fanout** | 10 subscribers, zero-copy seqlock handoff | 1.10 µs | 2.20 µs | **624,648** | `python benchmarks/run_honest_benchmarks.py` |
-| **Stateful E2E Pipeline** | Ingestion → Validation → Reconciler → WAL | 41.00 µs | 110.00 µs | **21,850** | `python benchmarks/run_v53_unified_benchmark.py` |
-| **Disk Durability (Grouped)** | SQLite WAL, `fsync="grouped_by_time"` (batch 200) | 6.82 ms | 6.91 ms | **29,654** | `python benchmarks/run_honest_benchmarks.py` |
-| **Disk Durability (Always)** | SQLite WAL, `fsync="always"` (batch 100) | 4.60 ms | 4.84 ms | **21,615** | `python benchmarks/run_honest_benchmarks.py` |
-
 > [!NOTE]
-> **Understanding Throughput Tiers**: MDRAP's native C kernel operates at **>43M EPS** (sub-25ns) when performing isolated in-memory rule validation. In Python, single-event step latency validates at **13.9 µs** p50; the integrated native C fastpath FFI processes **11.9k EPS** (47.2 µs p50, 84.9 µs p99), representing a **2.1x** speedup over the pure-Python fallback (5.6k EPS). Persisting every event durably to disk via synchronous SQLite WAL fsync achieves **21k–30k EPS**.
+> **Windows-only baseline**: All measurements below were captured on a single committed Windows host (`Windows-11-10.0.26200-SP0`, `AMD64`, 12 cores, CPython `3.13.1`, `seed=42`). **Linux and macOS benchmarks are pending CI**; never generalize isolated engine throughput to full durable end-to-end throughput.
+
+| Stage / Tier | Host OS | Scope Tag | p50 Latency | p99 Latency | Throughput (EPS) | Reproduce Command |
+| :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **Native C Fastpath (`FastQualityEngine`)** | Windows 11 AMD64 *(Windows-only baseline)* | `quality-engine-only` (in-memory 15-rule validation; no ingest/WAL/SQLite) | 1.90 µs | 4.50 µs | **444,569.0** | `python benchmarks/run_benchmarks.py --events 10000 --seed 42` |
+| **Pure-Python Quality Fallback (`force_pure=True`)** | Windows 11 AMD64 *(Windows-only baseline)* | `quality-engine-only` (in-memory pure-Python fallback) | 6.20 µs | 28.60 µs | **107,459.0** | `python benchmarks/run_benchmarks.py --events 10000 --seed 42` |
+| **Pure-Python State Fold (`Engine.step`)** | Windows 11 AMD64 *(Windows-only baseline)* | `engine-fold-only` (in-memory `Engine.step`, no WAL/SQLite) | 34.90 µs | 121.60 µs | **18,863.9** | `python benchmarks/run_benchmarks.py --events 10000 --seed 42` |
+| **IngestLog WAL Append (`grouped_by_time`)** | Windows 11 AMD64 *(Windows-only baseline)* | `wal-append-only` (CRC-32 binary WAL) | — | — | **34,668.4** | `python benchmarks/run_benchmarks.py --events 10000 --seed 42` |
+| **IngestLog WAL Crash Recovery** | Windows 11 AMD64 *(Windows-only baseline)* | `wal-recovery-only` | — | — | **71,048.3** | `python benchmarks/run_benchmarks.py --events 10000 --seed 42` |
+| **SQLite Projection (`batch_size=500`)** | Windows 11 AMD64 *(Windows-only baseline)* | `sqlite-projection-only` | — | — | **55,610.8** | `python benchmarks/run_benchmarks.py --events 10000 --seed 42` |
+| **Full Stateful E2E Engine** | Windows 11 AMD64 *(Windows-only baseline)* | `full E2E: Engine + WAL + SQLite` | — | — | **9,051.9** | `python benchmarks/run_benchmarks.py --events 10000 --seed 42` |
+| **Isolated Native C Kernel (`fastpath.c`)** | Windows 11 AMD64 *(Windows-only baseline)* | `isolated-c-kernel` (pre-allocated C tick loop, `benchmarks/stage_breakdown.json`) | 22.9 ns | 22.9 ns | **43,673,843** | `python benchmarks/bench_scale.py` |
+| **Shared Memory IPC Fanout (SHM v3)** | Windows 11 AMD64 *(Windows-only baseline)* | `shm-fanout-only` (10 subscribers, `benchmarks/results/honest_benchmarks.json`) | 1.10 µs | 2.20 µs | **624,648** | `python benchmarks/run_honest_benchmarks.py` |
+
+See [Performance & Per-OS Benchmarks](docs/benchmarks.md) for the complete artifact mapping (`benchmarks/results/windows/core_benchmarks.json`), v5.3 reconciliation, and reproduction instructions. In archived Windows-only single-event runs ([`benchmarks/results/honest_benchmarks.json`](benchmarks/results/honest_benchmarks.json)), `Engine.step()` p50 latency is **13.9 µs** and 10-client fanout is **624,648 EPS**, while pre-allocated native kernel microbenchmarks ([`benchmarks/stage_breakdown.json`](benchmarks/stage_breakdown.json)) reach **43,673,843 EPS** (`isolated-c-kernel`).
 
 ---
 

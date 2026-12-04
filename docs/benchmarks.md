@@ -1,22 +1,25 @@
 # MDRAP Performance & Per-OS Benchmarks
 
-All benchmark figures below trace directly to deterministic, seeded (`seed=42`) runs committed in repository JSON artifacts and state the host OS next to every figure. Linux and macOS measurements are written by `benchmarks/run_benchmarks.py` to [`benchmarks/results/linux/`](../benchmarks/results/linux/) and [`benchmarks/results/macos/`](../benchmarks/results/macos/) when run on those operating systems; current verified baseline data in-repo was measured on **Windows 11 AMD64**.
+> [!NOTE]
+> **Windows-only baseline**: Current committed benchmark data in-repo was measured exclusively on **Windows 11 AMD64** (`seed=42`). **Linux and macOS benchmarks are pending CI**; `benchmarks/run_benchmarks.py` writes platform-tagged outputs to [`benchmarks/results/linux/`](../benchmarks/results/linux/) and [`benchmarks/results/macos/`](../benchmarks/results/macos/) once executed on those operating systems.
+
+All benchmark figures below trace directly to deterministic, seeded (`seed=42`) runs committed in repository JSON artifacts and state both the host OS and exact pipeline boundary next to every figure.
 
 ---
 
-## 1. Current Core Benchmark Results (`v6.0.8`, Windows 11 AMD64)
+## 1. Current Core Benchmark Results (`v6.0.8`, Windows-Only Baseline)
 
 Measured via `python benchmarks/run_benchmarks.py --events 10000 --seed 42` and recorded in [`benchmarks/results/windows/core_benchmarks.json`](../benchmarks/results/windows/core_benchmarks.json):
 
-| Boundary / Component | Host OS | Throughput (EPS) | p50 Latency | p95 Latency | p99 Latency | p99.9 Latency | Source |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **Native C Fastpath (`FastQualityEngine`)** | Windows 11 AMD64 | **444,569.0** | 1.90 µs | 2.42 µs | 4.50 µs | 12.41 µs | `benchmarks/results/windows/core_benchmarks.json` |
-| **Pure-Python Fallback (`force_pure=True`)** | Windows 11 AMD64 | **107,459.0** | 6.20 µs | 19.90 µs | 28.60 µs | 161.10 µs | `benchmarks/results/windows/core_benchmarks.json` |
-| **Pure-Python State Fold (`Engine.step`)** | Windows 11 AMD64 | **18,863.9** | 34.90 µs | 59.40 µs | 121.60 µs | 264.10 µs | `benchmarks/results/windows/core_benchmarks.json` |
-| **IngestLog WAL Append (`grouped_by_time`)** | Windows 11 AMD64 | **34,668.4** | — | — | — | — | `benchmarks/results/windows/core_benchmarks.json` |
-| **IngestLog WAL Crash Recovery** | Windows 11 AMD64 | **71,048.3** | — | — | — | — | `benchmarks/results/windows/core_benchmarks.json` |
-| **SQLite Projection (`batch_size=500`)** | Windows 11 AMD64 | **55,610.8** | — | — | — | — | `benchmarks/results/windows/core_benchmarks.json` |
-| **Full Stateful E2E Engine (`WAL + SQLite`)** | Windows 11 AMD64 | **9,051.9** | — | — | — | — | `benchmarks/results/windows/core_benchmarks.json` |
+| Boundary / Component | Host OS | Scope Tag | Throughput (EPS) | p50 Latency | p95 Latency | p99 Latency | p99.9 Latency | Source |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Native C Fastpath (`FastQualityEngine`)** | Windows 11 AMD64 | `quality-engine-only` (in-memory validation; no ingest/WAL/SQLite) | **444,569.0** | 1.90 µs | 2.42 µs | 4.50 µs | 12.41 µs | `benchmarks/results/windows/core_benchmarks.json` |
+| **Pure-Python Fallback (`force_pure=True`)** | Windows 11 AMD64 | `quality-engine-only` (pure-Python validation; no ingest/WAL/SQLite) | **107,459.0** | 6.20 µs | 19.90 µs | 28.60 µs | 161.10 µs | `benchmarks/results/windows/core_benchmarks.json` |
+| **Pure-Python State Fold (`Engine.step`)** | Windows 11 AMD64 | `engine-fold-only` (in-memory state fold; no WAL/SQLite) | **18,863.9** | 34.90 µs | 59.40 µs | 121.60 µs | 264.10 µs | `benchmarks/results/windows/core_benchmarks.json` |
+| **IngestLog WAL Append (`grouped_by_time`)** | Windows 11 AMD64 | `wal-append-only` | **34,668.4** | — | — | — | — | `benchmarks/results/windows/core_benchmarks.json` |
+| **IngestLog WAL Crash Recovery** | Windows 11 AMD64 | `wal-recovery-only` | **71,048.3** | — | — | — | — | `benchmarks/results/windows/core_benchmarks.json` |
+| **SQLite Projection (`batch_size=500`)** | Windows 11 AMD64 | `sqlite-projection-only` | **55,610.8** | — | — | — | — | `benchmarks/results/windows/core_benchmarks.json` |
+| **Full Stateful E2E Engine** | Windows 11 AMD64 | `full E2E: Engine + WAL + SQLite` | **9,051.9** | — | — | — | — | `benchmarks/results/windows/core_benchmarks.json` |
 
 - **Environment**: `Windows-11-10.0.26200-SP0` (`AMD64`, Intel64 Family 6 Model 154 Stepping 4, 12 cores), CPython `3.13.1`, Native C Fastpath active (`fastpath_active=true`), `seed=42`, Git commit `2a196de`.
 - **Native vs. Pure-Python Speedup (Windows 11 AMD64)**: **4.14x** across identical 9,996 normalized simulator events (`seed=42`).
