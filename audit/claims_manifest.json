@@ -1,12 +1,12 @@
 {
   "mdrap_version": "6.0.8",
-  "commit": "85cb930669fbf4907ebe8e5131d75bab1b3a1ab9",
-  "generated_at": "2026-12-03T16:22:31.525459+00:00",
+  "commit": "9f193596ba2ee9f5219ece8f3cd6019550b50d68",
+  "generated_at": "2026-12-04T16:59:12.212189+00:00",
   "install_command": "pip install -e .",
   "test_counts": {
     "passed": 1613,
     "skipped": 0,
-    "deselected": 26,
+    "deselected": 52,
     "failed": 0,
     "total": 1613
   },
