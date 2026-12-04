@@ -8,7 +8,7 @@ This document provides an honest, auditable record of the verification status of
 
 | Operating Mode | Scope | Verification Status | Operational Clearance |
 | --- | --- | --- | --- |
-| **Mode A** | Single-Host Process Isolation, Native C Fastpath & SHM v3 | 1,600+ core test suite passed cleanly | Verified Single-Node Read-Only Sidecar |
+| **Mode A** | Single-Host Process Isolation, Native C Fastpath & SHM v3 | 1,600+ core test suite passed cleanly (Windows, local) | Verified Single-Node Read-Only Sidecar |
 | **Mode B** | Multi-Host Distributed Clustering & Failover | **NOT SUPPORTED** | Strictly Single-Node Scope (Architectural Non-Goal) |
 | **Mode C** | Live Venue Ingestion & External Observer Sidecar | **VERIFIED** | Live Public Market Data & Read-Only Monitoring (`src/mdrap/live.py`, `external_sidecar/mdrap_observer/`) |
 | **Mode D** | Physical Kernel-Bypass Hardware Acceleration (AF_XDP/DPDK) | **OUT OF SCOPE / HARDWARE DEPENDENT** | No hardware-bypass drivers shipped in core |
