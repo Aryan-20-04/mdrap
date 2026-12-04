@@ -28,6 +28,7 @@ Run every gate cleanly on a **clean working tree** (`git status -sb`):
    ```bash
    python build_fastpath.py
    python -m pytest tests/ -v -p no:cacheprovider
+   python -m pytest tests/ -m timing -v -p no:cacheprovider
    MDRAP_DISABLE_FASTPATH=1 python -m pytest tests/test_fastpath.py tests/test_multimarket_quality.py tests/test_platform_hardening.py -v
    ```
 5. **Packaging & Wheel Matrix**:
@@ -56,6 +57,7 @@ Configure GitHub **Settings -> Rules -> Rulesets -> New branch ruleset** targeti
    - **Disable**: `Rebase and merge`
 4. **Require status checks to pass before merging**:
    - All `CI` matrix jobs (`ubuntu-latest`, `windows-latest`, `macos-latest` across Python `3.10`–`3.13`)
+   - `Timing & Latency Threshold Suite` (`pytest tests/ -m timing`)
    - `wheels` native wheel build verification
 5. **Block force pushes & deletions**: Enabled on `main` (`fetch-depth: 0` already configured across workflows).
 
