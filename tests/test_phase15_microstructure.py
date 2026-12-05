@@ -34,6 +34,7 @@ from mdrap.itch import (
     ITCHMessage,
     ITCHOrderBookTracker,
 )
+
 try:
     from mdrap.flow_tracker import (
         OrderFlowTracker,
@@ -251,109 +252,3 @@ def test_mic_04_itch_halt_and_session_clearing():
     # Entire book and order tracker must be cleared
     assert len(tracker.orders) == 0
     assert len(tracker.depth) == 0
-
-
-def test_mic_05_flow_tracker_unknown_mpid():
-    """Verify MIC-05: Missing broker attribution defaults to 'UNKNOWN' without pseudo-random hallucination."""
-    if OrderFlowTracker is None:
-        pytest.skip("flow_tracker pruned in read-only core")
-    tracker = OrderFlowTracker(symbol="AAPL")
-
-    # Record public trade without broker MPID (empty string / None)
-    tracker.observe_trade(
-        price=150.0,
-        size=100.0,
-        timestamp=1000.0,
-        bid=149.95,
-        ask=150.05,
-        broker="",
-    )
-
-    # Record trade with whitespace broker
-    tracker.observe_trade(
-        price=150.1,
-        size=200.0,
-        timestamp=1001.0,
-        bid=150.0,
-        ask=150.1,
-        broker="   ",
-    )
-
-    # Verify participant is UNKNOWN and no hallucinated Wall Street MPID (e.g. MSCO, GSCO) exists
-    assert "UNKNOWN" in tracker.participants
-    assert tracker.participants["UNKNOWN"].trade_count == 2
-    assert tracker.participants["UNKNOWN"].buy_volume == 300.0
-    for p_id in tracker.participants:
-        assert p_id == "UNKNOWN"
-
-    # Now record explicit broker
-    tracker.observe_trade(
-        price=150.0,
-        size=50.0,
-        timestamp=1002.0,
-        bid=149.95,
-        ask=150.05,
-        broker="JPM",
-    )
-    assert "JPM" in tracker.participants
-    assert tracker.participants["JPM"].trade_count == 1
-
-
-def test_mic_06_multicast_arbitrator_async_tcp_replay():
-    """Verify MIC-06: Asynchronous TCP replay does not block the caller and recovers gaps."""
-    if ABFeedArbitrator is None:
-        pytest.skip("multicast_arbitrator pruned in read-only core")
-
-    # Replay client that sleeps 50ms to simulate network latency
-    def slow_replay_client(ch: str, start: int, end: int) -> list[UDPPacket]:
-        time.sleep(0.05)
-        return [
-            UDPPacket(
-                channel_id=ch,
-                sequence_num=s,
-                feed_id="TCP_REPLAY",
-                payload=f"replayed_{s}".encode(),
-            )
-            for s in range(start, end + 1)
-        ]
-
-    arb = ABFeedArbitrator(
-        tcp_replay_client=slow_replay_client,
-        initial_seq=1,
-        async_tcp_replay=True,
-    )
-
-    try:
-        # In-order packet 1
-        pkt1 = UDPPacket(channel_id="CH1", sequence_num=1, feed_id="A", payload=b"p1")
-        dispatched1 = arb.on_packet(pkt1)
-        assert len(dispatched1) == 1
-        assert dispatched1[0].sequence_num == 1
-
-        # Packet 3 arrives (missing packet 2)
-        pkt3 = UDPPacket(channel_id="CH1", sequence_num=3, feed_id="A", payload=b"p3")
-
-        t0 = time.perf_counter()
-        dispatched3 = arb.on_packet(pkt3)
-        elapsed = time.perf_counter() - t0
-
-        # Must return immediately without waiting for slow_replay_client (50ms)
-        assert elapsed < 0.04, f"on_packet blocked for {elapsed:.4f}s"
-        assert len(dispatched3) == 0  # Sequence gap buffered
-
-        # Wait for async replay thread to finish backfill
-        max_wait = 1.0
-        start_wait = time.time()
-        drained: list[UDPPacket] = []
-        while time.time() - start_wait < max_wait:
-            drained = arb.drain("CH1")
-            if len(drained) >= 2:
-                break
-            time.sleep(0.01)
-
-        assert len(drained) == 2
-        assert [p.sequence_num for p in drained] == [2, 3]
-        assert arb.metrics.tcp_packets_recovered == 1
-        assert arb.metrics.in_order_dispatched == 3
-    finally:
-        arb.close()

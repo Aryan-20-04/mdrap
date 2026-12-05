@@ -72,7 +72,7 @@ The platform converts noisy, delayed, duplicated, and inconsistent market data f
 - **Corrupt-Frame Quarantine Path**: Ingest feeds (`src/mdrap/ws_feed.py`, `src/mdrap/polygon_feed.py`) never silently drop malformed, truncated, or unparseable wire frames. Corrupt payloads are wrapped into `RawEvent(is_malformed=True)` and dispatched through `normalize()`, generating an `INVALID` event quarantined under `SCHEMA_VIOLATION` (Principle #3).
 - **Write-Ahead Raw Archive (`src/mdrap/archive.py`)**: Date- and source-partitioned JSONL logging preserves raw payloads before ingestion.
 
-### 2.2 Quality Engine, Jitter Buffer & Native C Fastpath (`src/mdrap/quality.py`, `src/fastpath.c`, `src/mdrap/fastpath.py`)
+### 2.2 Quality Engine, Jitter Buffer & Native C Fastpath (`src/mdrap/quality.py`, `src/mdrap/fastpath.c`, `src/mdrap/fastpath.py`)
 - Stateful per-`(source, instrument)` evaluation.
 - Classifies into three non-downgradable levels: `VALID` < `SUSPICIOUS` < `INVALID`.
 - Uses Welford's algorithm (`_RollingStats`) for numerically stable rolling mean and standard deviation.
@@ -127,7 +127,7 @@ The platform converts noisy, delayed, duplicated, and inconsistent market data f
 - Tracks rolling bid/ask spread distributions and crossed-quote occurrences.
 - Computes realized price volatility and price range percentages using Welford's online variance algorithm.
 
-### 2.7 In-Place Terminal Visualization & Institutional Exporter (`src/mdrap/terminal_display.py`, `src/mdrap/exporter.py`)
+### 2.7 In-Place Terminal Visualization & Institutional Exporter (`src/mdrap/terminal_display.py`, `src/mdrap/export.py`)
 - **In-Place Terminal HUD**: ANSI cursor repositioning renders live ticker tables and candlestick charts without vertical scrolling or terminal flicker.
 - **Visual Candlestick Charts**: 3-character columns (` █ `, ` │ `, ` ┼ `) with outlier-resilient 10th–90th percentile scaling and synchronized volume histograms.
 - **5-Tab Financial Model Exporter**: Translates market microstructure data into styled Microsoft Excel workbooks (`.xlsx`) or automated CSV report packages.
@@ -146,7 +146,7 @@ The platform converts noisy, delayed, duplicated, and inconsistent market data f
 - **V2 (Decoupled Streaming Architecture):** Decoupled ingestion, stream processing, and storage sink workers via bounded in-memory queue broker with high-watermark backpressure signaling (~22,300 eps).
 - **V3 (Analytical Storage & Aggregation Engine):** 5-second OHLCV candlestick aggregation, spread distribution tracking, realized volatility calculation, and immutable raw JSONL write-ahead archive.
 - **V4 (Native C Hot-Path & Quantitative Acceleration):** Compiled native C kernel (`fastpath.c`) with zero-configuration Git and Pip automated packaging:
-  - **Vectorized SBE Engine**: Hardware-saturating contiguous binary frame validation achieving **51.42 million events/second (19.4 nanoseconds/event)**.
+  - **Vectorized SBE Engine**: Historical v4 `isolated-c-kernel` (pre-allocated C tick loop microbenchmark) reaching **51.42 million events/second (19.4 nanoseconds/event)**; single-process Python `process_sbe_stream()` calls measure **9.0M–11.06M EPS** with per-call allocation and **13.19M–13.87M EPS** with preallocated `out=` buffers on Windows 11 AMD64.
   - **Single-Event Hot Path**: Expanded 8,192 symbols ($2^{13}$) and 32 sources with FNV-1a dedup and Welford variance at **18.66 million events/second (50.0 nanoseconds/event)**.
   - **Quantitative & Options Kernels**: Binomial American options pricing (**64.1x faster**), Bollinger Bands rolling window (**51.6x faster**), Monte Carlo VaR simulation (**2.3x faster**), Wilder-smoothed RSI (**2.2x faster**), and FIX checksums (**3.1x faster**).
   - **Seamless Boundary Fallback**: Transparent pure-Python fallback ensuring 100% numerical parity and zero drops if C dynamic libraries are disabled (`MDRAP_DISABLE_FASTPATH=1`).
@@ -189,52 +189,17 @@ The platform converts noisy, delayed, duplicated, and inconsistent market data f
 
 ---
 
-## 4. Distributed Safety, Network Fanout & Modular Companion Architecture (v3.1.0)
+## 4. Single-Node Scope, Observer Sidecar & Companion Boundaries (v6.0.8)
 
-### 4.1 Mode B Networked Staging & Quorum Consensus
-- **Distributed Lease Coordination**: Distributed active-passive leadership leases evaluated with monotonic terms, lease epochs, and time-bound renewal heartbeats.
-- **Split-Brain Fencing**: Fencing tokens verified at every storage write boundary (`IngestLog`, SQLite WAL). Stale leaders partitioned from the network cannot commit writes to disk or corrupt the canonical stream.
-- **Sub-110ms Failover**: Automatic leader failover benchmark demonstrates rapid detection, election, epoch increment, fencing revocation, and post-failover write resumption in **p50: 105.01 ms** (p99: 124.80 ms) with zero acknowledged write loss across 100 trials.
+### 4.1 Read-Only Single-Node Scope (Mode A)
+- **Single-Host Operation**: `mdrap-core` operates strictly as a single-node market data normalization, quality validation, reconciliation, WAL persistence, and local distribution sidecar.
+- **Non-Goals**: Multi-node distributed consensus, active-passive cluster failover, and automated order execution are excluded from `mdrap-core` (see [Scope & Guarantees Specification](product/scope-and-guarantees.md)).
 
-### 4.2 High-Throughput Asynchronous Network Fanout
-- **Non-Blocking Client Dispatch**: Downstream consumers subscribe to normalized and canonical event streams over non-blocking asynchronous TCP sockets.
-- **Bounded Backpressure & Slow-Consumer Isolation**: Dedicated per-client outbound frame queues isolate publisher throughput from lagging consumers. Buffer overflows trigger explicit drop telemetry and disconnect slow consumers before impacting upstream pipelines.
-- **Empirical Throughput**: Verified sustained network fanout rates of **32,404.7 frames/s** under concurrent subscriber loads.
+### 4.2 High-Throughput Asynchronous Fanout & Shared Memory
+- **Non-Blocking Client Dispatch**: Downstream consumers subscribe to canonical event streams over loopback TCP sockets (`StreamClient`) or lock-free SHM ring buffers (`SHMReader`, 128-byte cache-aligned seqlock slots).
+- **External Observer Sidecar (`external_sidecar/mdrap_observer/`)**: Independent read-only cockpit monitoring 5 venues (`BINANCE`, `KRAKEN`, `COINBASE`, `DATABENTO`, `ITCH_SBE`) with strict USD/USDT currency isolation, deterministic sequence/epoch tracking, and JSONL telemetry export ([Observer README](../external_sidecar/mdrap_observer/README.md)).
 
 ### 4.3 Modular Companion Packages & Engine Decoupling
-- **Clean Core Engine Boundary**: The core platform (`mdrap-core`) is strictly dedicated to ingestion, schema normalization, quality validation, deduplication, and durable persistence.
-- **Segregated Companion Distributions**: Non-core analytical models, derivative pricing, and domain verticals are separated into standalone companion wheels:
-  - `mdrap-options`: Black-Scholes, binomial trees, implied volatility, and Greeks.
-  - `mdrap-analytics`: Transaction Cost Analysis (TCA), slippage decomposition, and broker execution scorecards.
-  - `mdrap-strategies`: Quantitative algorithmic execution strategies (Spread Capture, Avellaneda-Stoikov, Whale Momentum).
-  - `mdrap-contrib-vessel`: Geospatial maritime tracking and AIS choke-point intelligence.
-- **Zero-Overhead Transparent Forwarding**: Companion packages expose lightweight delegation proxies in `mdrap.*` (`sys.modules[__name__] = _impl`) that maintain 100% backward compatibility, singleton type identity, and zero code duplication.
-
-
-
----
-
-## 5. Institutional Execution & Microstructure Architecture (v5.3)
-
-### 5.1 Discrete-Event Price-Time Priority Matching Engine (`packages/mdrap-strategies`)
-- Implements institutional matching engine semantics with strict price-time queue priority.
-- Simulates queue-ahead volume, queue-position degradation, partial fills, and cancellation races.
-- Incorporates simulated network latency models (gateway round-trip) and evaluates adverse selection markouts at 100ms, 1s, and 5s horizons.
-- Protected by duplicate order ID rejection (`DUPLICATE_ORDER_ID`), preventing state corruption on repeated client IDs.
-
-### 5.2 Quantitative Microstructure Strategy Decoupling
-- **Linear Inventory Skew (`LinearInventorySkewQuotes`)**: Simple linear inventory skew market making quoting symmetrically around micro-price with proportional inventory shifts.
-- **Avellaneda–Stoikov High-Frequency Market Making (`AvellanedaStoikovStrategy`)**: Optimal control inventory reservation pricing ($r(s, q, t) = s - q \gamma \sigma^2 (T - t)$) with non-linear Poisson order arrival intensities ($\delta^a + \delta^b = \frac{2}{\gamma} \ln(1 + \frac{\gamma}{\kappa})$).
-- Both strategies are strictly isolated and verified independently in `packages/mdrap-strategies/mdrap_strategies/microstructure.py`.
-
-### 5.3 Denomination-Aware Cross-Venue Valuation (`DenominationAwareValuator`)
-- Solves cross-currency phantom arbitrage anomalies by normalizing quotes across fiat USD and stablecoin USDT basis differentials.
-- Accounts for bilateral maker/taker fee hurdles, preventing false-positive trade signals on unhedged quote discrepancies.
-
-### 5.4 Institutional Pre-Trade Risk Gates & Kill Switches
-- Enforces 14 pre-trade institutional risk gates evaluating every outbound order in sub-1.5 µs.
-- Features emergency mass cancellation (`cancel_all()`), global kill switches (`activate_kill_switch()`), and maximum stale market data timeouts (`max_stale_data_s`).
-
-### 5.5 Fastpath Isolation & Dual-Tier Numerical Parity
-- Native C fastpath accelerator evaluates 15 deterministic quality rules at **510,820.1 EPS** (p50: 1.60 µs).
-- True pure-Python fallback (`force_pure=True` or `MDRAP_DISABLE_FASTPATH="1"`) executes bit-for-bit identical outputs at **170,079.5 EPS** (p50: 4.50 µs), delivering a measured **3.00x** native acceleration speedup.
+- **Clean Core Engine Boundary**: `mdrap-core` (`src/mdrap/`) contains zero trading execution, options pricing, TCA, or strategy logic and has zero mandatory external dependencies.
+- **Decoupled Companion Packages (`packages/`)**: Optional domain packages (`mdrap-options`, `mdrap-analytics`, `mdrap-strategies`, `mdrap-contrib-vessel`, `mdrap-audit`, `mdrap-enterprise`) reside independently outside `mdrap-core` and consume canonical events or local storage/IPC outputs without reverse dependencies into core.
+- **Dual-Tier Numerical Parity**: Native C fastpath acceleration (`src/mdrap/fastpath.c`, `src/mdrap/fastpath.py`) and pure-Python fallback (`MDRAP_DISABLE_FASTPATH=1`) evaluate all 15 deterministic quality rules (`rules.def`) with bit-for-bit parity.

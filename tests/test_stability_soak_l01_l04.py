@@ -21,6 +21,7 @@ from mdrap.engine import Engine, EngineConfig
 from mdrap.ingestlog import IngestLog, IngestLogPoisonedError
 from mdrap.metrics import get_rss_mb
 from mdrap.models import QualityStatus, RawEvent
+from tests.helpers.faults import intercept_fsync
 
 
 def _make_soak_raw(seq: int, instrument: str = "AAPL") -> RawEvent:
@@ -175,7 +176,7 @@ def test_l04_disk_and_memory_pressure(tmp_path):
 
     # 1. Recoverable commit I/O error: rolls back uncommitted frames without poisoning
     failing_batch = [_make_soak_raw(5 + i) for i in range(3)]
-    with patch("os.fsync", side_effect=OSError("Simulated ENOSPC Disk Full")):
+    with intercept_fsync(OSError("Simulated ENOSPC Disk Full")):
         with pytest.raises(OSError):
             log.append_batch(failing_batch)
 

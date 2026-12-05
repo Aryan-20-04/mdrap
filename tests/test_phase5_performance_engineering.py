@@ -21,13 +21,13 @@ def _td():
     return tempfile.mkdtemp(prefix="phase5_perf_")
 
 
-def test_e13_concurrent_submit_during_snapshot():
-    """Verify concurrent submit calls are not locked out during disk snapshotting."""
+def _run_e13_concurrent_submit() -> tuple[list[float], bool]:
+    """Run concurrent submit calls while snapshotting and return sorted latencies and snapshot presence."""
     td = _td()
     snap_path = os.path.join(td, "snapshot.json")
     try:
         engine = Engine(path=td)
-        for i in range(100):
+        for _ in range(100):
             engine.submit(
                 RawEvent(
                     source="TEST",
@@ -40,7 +40,7 @@ def test_e13_concurrent_submit_during_snapshot():
                 )
             )
 
-        submits_during_snapshot = []
+        submits_during_snapshot: list[float] = []
         stop_thread = threading.Event()
 
         def worker():
@@ -57,14 +57,13 @@ def test_e13_concurrent_submit_during_snapshot():
                         },
                     )
                 )
-                dt = (time.perf_counter() - t0) * 1000.0  # ms
-                submits_during_snapshot.append(dt)
+                assert dec is not None
+                submits_during_snapshot.append((time.perf_counter() - t0) * 1000.0)
                 time.sleep(0.001)
 
         th = threading.Thread(target=worker, daemon=True)
         th.start()
 
-        # Take multiple snapshots
         for _ in range(3):
             engine.snapshot(snap_path)
             time.sleep(0.005)
@@ -72,14 +71,27 @@ def test_e13_concurrent_submit_during_snapshot():
         stop_thread.set()
         th.join(timeout=2.0)
 
-        assert len(submits_during_snapshot) > 0
-        # All concurrent submits completed swiftly (p99 < 50ms)
         submits_during_snapshot.sort()
-        p99 = submits_during_snapshot[int(len(submits_during_snapshot) * 0.99)]
-        assert p99 < 50.0
+        return submits_during_snapshot, os.path.isfile(snap_path)
     finally:
         engine.close()
         shutil.rmtree(td, ignore_errors=True)
+
+
+def test_e13_concurrent_submit_during_snapshot():
+    """Verify concurrent submit calls complete without deadlock during snapshotting."""
+    latencies_ms, snap_exists = _run_e13_concurrent_submit()
+    assert len(latencies_ms) > 0
+    assert snap_exists is True
+
+
+@pytest.mark.timing
+def test_e13_concurrent_submit_during_snapshot_timing():
+    """Verify p99 submit latency remains under 50ms during disk snapshotting."""
+    latencies_ms, _ = _run_e13_concurrent_submit()
+    assert len(latencies_ms) > 0
+    p99 = latencies_ms[int(len(latencies_ms) * 0.99)]
+    assert p99 < 50.0
 
 
 def test_e14_payload_size_fast_path():

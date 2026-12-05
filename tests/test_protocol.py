@@ -138,6 +138,7 @@ def test_binary_stream_parser_fragmentation():
     assert events[1]["type"] == "DEPTH"
 
 
+@pytest.mark.timing
 def test_binary_serialization_speed_benchmark():
     """Verify that binary packing takes < 2 microseconds per event."""
     t0 = time.perf_counter_ns()

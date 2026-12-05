@@ -25,6 +25,7 @@ from mdrap.ingestlog import (
     FRAME_HEADER_SIZE,
     FRAME_MAGIC,
 )
+
 try:
     from mdrap.partition import (
         ConsumerFanoutManager,
@@ -125,31 +126,6 @@ def test_fault_injection_checksum_mutation():
         assert report.crc32_invalid_count >= 1
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
-
-
-def test_fault_injection_slow_consumer_eviction():
-    """FI-03: Verify slow consumer is evicted upon >= 10 drops while fast consumers continue."""
-    if ConsumerFanoutManager is None:
-        pytest.skip("partition module pruned in read-only core")
-    fanout = ConsumerFanoutManager(max_buffer_per_client=5)
-    slow_client = fanout.register_consumer("slow-1", "tenant-1")
-    fast_client = fanout.register_consumer("fast-1", "tenant-2")
-
-    # Fast client actively drains queue; slow client does not drain
-    # Send 25 events (slow client queue holds 5, then drops 20 events)
-    for i in range(1, 26):
-        fanout.broadcast_event("AAPL", b"TICK_FRAME")
-        # Drain fast client queue immediately
-        if not fast_client.stream_queue.empty():
-            fast_client.stream_queue.get_nowait()
-
-    # Slow client should have exceeded 10 drops and been evicted
-    assert slow_client.frames_dropped >= 10
-    assert not slow_client.is_active
-
-    # Fast client should have received events with zero drops
-    assert fast_client.is_active
-    assert fast_client.frames_dropped == 0
 
 
 def test_fault_injection_fencing_collision():

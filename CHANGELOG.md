@@ -3,6 +3,35 @@
 All notable changes to MDRAP are documented in this file.
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Behavior Changes
+- **SHM vs. TCP Sequence Isolation**: Decoupled `SHMWriter`'s shared-memory ring sequence from `MarketDataDaemon._global_seq` (`src/mdrap/shm.py`, `src/mdrap/service.py`) so SHM `TICK`/`DEPTH` writes allocate contiguous ring sequences independently of TCP broadcasts; TCP L1 subscribers no longer observe unreplayable sequence holes (`gaps_detected == 0`) while SHM consumers keep strictly contiguous ring slots.
+
+### Phase 1 — Cross-Platform Hardening, Security Fixes & CI Matrix
+- Expanded GitHub Actions `ci.yml` across `ubuntu-latest`, `windows-latest`, and `macos-latest` on Python `3.10`–`3.13` with native C compilation, `HAS_SHM` / `HAS_FASTPATH` assertions, pure-Python fallback parity runs, and `fetch-depth: 0` commit ancestry checks in `.github/workflows/claims-refresh.yml` *(Linux & macOS CI matrix verification pending CI)*.
+- Added cross-platform durable `fsync` helper (`src/mdrap/_durability.py`) supporting macOS `F_FULLFSYNC` with fallback and eliminating silent `except Exception: pass` persistence drops (`ingestlog.py`, `pipeline.py`, `journal.py`, `archive.py`).
+- Hardened shared memory v3 (`src/mdrap/shm.py`, `mdrap_core.c`, `_fastpath_c.c`, `fastpath.c`) for macOS 31-byte POSIX SHM name bounds, descriptor `fchmod(0600)`, Windows ARM64 barriers, slot-before-header initialization, and replay ring concurrency locks.
+- Remediated Bandit findings (URL scheme validation in `client.py` and `live.py`, allowlisted partition keys in `columnar.py`), emitted explicit `UserWarning` on native fallback (`fastpath.py`), cleaned 31 obsolete module tests, and fixed native binary wheel bundling (`setup.py`, `src/mdrap_build.py`).
+
+### Phase 2 — Package Rename, Quickstart, Doctor Upgrades, Docker & Streamlined Docs
+- Renamed primary distribution package from `mdrap-core` to `mdrap` across `pyproject.toml`, `MANIFEST.in`, release verifiers, and user guides.
+- Added bundled sample dataset (`src/mdrap/samples/sample_ticks.jsonl`) and offline `mdrap quickstart` (`qs`) subcommand (`<5s` end-to-end validation and WAL recovery check).
+- Upgraded `mdrap doctor` with OS-specific native binary detection, live SHM v3 roundtrip probing, durability primitive reporting, and `degraded_reasons`.
+- Updated `Dockerfile` and added multi-arch `.github/workflows/docker.yml`.
+- Moved internal engineering ledgers and ADRs under `docs/internal/`, added `docs/USER_GUIDE.md`, and expanded `tools/check_docs.py` to verify backticked repo paths and live CLI subcommands.
+
+### Phase 3 — Full 15-Rule C Parity, Unified Demo, Observability & Adapter Conformance
+- Achieved full 15-rule (`MD001`–`MD015`) native C vs. pure-Python parity in `fastpath.c` and `fastpath.py` (adding `XNSE`, `XETR`, and `XTKS` venue corridor rules) and fixed pipeline sanitizer rejection (`pipeline.py`) to emit `SECURITY_REJECT`.
+- Documented all 15 rules in `docs/reference/rules.md` and fixed `docs/extending/feed-adapter.md` signatures and imports, both guarded by executable `# doc-test` verification and `tests/test_adapter_conformance.py`.
+- Added `crypto-ws` configuration preset (`mdrap.toml`, `mdrap init --preset crypto-ws`, offline `mdrap live --feed crypto --mock-feed`).
+- Added self-contained `<10s` `mdrap demo` runner (`src/mdrap/demo_runner.py`), fixed `Store._reader_connection()` / `IncidentManager` pooled reader lease handling, added `deploy/grafana/mdrap-dashboard.json`, and verified (Windows baseline; Linux/macOS pending CI) Prometheus drop/error counters, webhook HMAC signing + dead-letter spillover, and JSON/CSV exports.
+
+### Phase 4 — Per-OS Seeded Benchmarks, Release Process & Scheduled Dependency CI
+- Updated `benchmarks/run_benchmarks.py` (`--seed`, `_os_bucket()`) to output per-OS results under `benchmarks/results/{linux,windows,macos}/` with host/CPU/Python/fastpath/seed metadata and recorded fresh Windows 11 AMD64 (`seed=42`) baseline results in `benchmarks/results/windows/core_benchmarks.json`.
+- Reconciled `docs/benchmarks.md` against `audit/v5.3/raw/benchmarks_raw.json` and current core scope (`506,037.8` vs. `186,789.0` EPS historical figures tagged with OS).
+- Added `docs/RELEASE_CHECKLIST.md` (with merge-commit-only GitHub branch ruleset configuration) and weekly unpinned dependency audit workflow `.github/workflows/ci-latest-deps.yml`.
+
 ## [6.0.8] - 2026-11-20
 
 ### Core Architecture Pruning, Dependency Decoupling & Read-Only Infrastructure Certification
@@ -417,7 +446,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 - **Avellaneda-Stoikov Quantitative HFT Market Maker**: High-frequency market-making strategy (`src/strategy_sdk.py`) with inventory skewing, toxic order-flow spread widening, tick grid quantization, and integrated `FastQualityEngine` quality shield.
-- **Micro-Throughput Vectorized SBE Engine**: SIMD-capable C validation kernel achieving **15.54 Million events/sec** (**64.4 ns per event**, 15.5x over the 1 MEPS goal).
+- **Micro-Throughput Vectorized SBE Engine**: SIMD-capable C validation kernel achieving **15.54 Million events/sec** (**64.4 ns per event**, 15.5x over the 1 MEPS goal; measured with a preallocated result buffer; default `process_sbe_stream` measured 9.0M-11.06M EPS).
 - **Golden Parity Suite**: 350-vector golden test suite (`tests/test_golden_parity.py`) guaranteeing 100% Python-to-C verdict and reason code agreement.
 - **Covering Time-Series & Retention Indexes**: Added `idx_canonical_exch_ts` on `canonical_events(exchange_timestamp DESC)` for instant time-series query scans and `idx_quarantine_recv_ts` on `quarantine(receive_timestamp)` for retention chunking.
 

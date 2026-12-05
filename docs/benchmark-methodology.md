@@ -30,7 +30,7 @@ The table below reconciles all latency and throughput metrics reported across th
 ## 2. Methodology & Test Setup
 
 ### 2.1 Hardware and Runtime Baseline
-- **Operating Systems**: Linux (Ubuntu 22.04 LTS / 24.04 LTS x86_64), Windows 11 Enterprise x86_64.
+- **Operating Systems**: Windows 11 Enterprise x86_64 (verified local baseline); Linux (Ubuntu 22.04 LTS / 24.04 LTS x86_64) and macOS verification pending CI.
 - **Python**: 3.11, 3.12, 3.13 (pure stdlib + `rich`, zero ORM, zero heavy frameworks).
 - **C Compiler**: GCC 11+ or MSVC with flags `-O3 -fPIC -Wall -Wextra -std=c17` (Linux) / `/O2 /W4 /std:c17` (Windows).
 - **Clock Source**: `time.perf_counter_ns()` with platform-native high-resolution timer (QPC on Windows, `CLOCK_MONOTONIC_RAW` on Linux).

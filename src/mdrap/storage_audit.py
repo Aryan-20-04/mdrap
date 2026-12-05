@@ -12,6 +12,7 @@ import os
 import time
 from typing import Any
 
+from ._durability import fsync_dir, fsync_fd
 from .storage_schema import _compute_merkle_root, _synchronized
 
 __stability__ = "stable"
@@ -448,8 +449,10 @@ class StoreAuditMixin:
             with open(tmp_file, "w", encoding="utf-8") as f:
                 json.dump(proof, f, indent=2)
                 f.flush()
-                os.fsync(f.fileno())
+                fsync_fd(f.fileno())
             os.replace(tmp_file, output_file)
+            if dir_name:
+                fsync_dir(dir_name)
         return proof
 
     @staticmethod

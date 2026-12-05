@@ -134,3 +134,18 @@ CREATE TABLE IF NOT EXISTS audit_log (
     entry_hash TEXT NOT NULL
 );
 ```
+
+---
+
+## 4. Identity, Deduplication & Negative-Price Semantics
+
+- **Deduplication keys**:
+  - Sequenced events: `(source, instrument_id, sequence_number)`.
+  - Unsequenced trades: `(source, instrument_id, "TRADE", round(exchange_ts, 6), price, quantity)`.
+  - Unsequenced quotes: `(source, instrument_id, "QUOTE", round(exchange_ts, 6), bid_price, ask_price, bid_size, ask_size)`.
+- **Non-truncation**: `instrument_id` and `source` preserve full instrument identity (including spot vs. perp suffixes or option contract symbols) without fixed 8-byte truncation.
+- **Explicit quote presence**: Price fields use `None` to signal absence; `0.0` or explicitly allowed negative settlement prices are never treated as missing.
+- **Reason Classification (`SECURITY_REJECT` vs. Legacy `MALFORMED`)**:
+  - Sanitizer rejections, invalid/missing HMAC signatures, and auth gate denials emit `Reason.SECURITY_REJECT` (`MD015`, bit 14, `0x4000`, `INVALID`).
+  - Corrupt wire framing and gateway decode errors emit `Reason.MALFORMED` (`MD009`, bit 8, `0x0100`, `INVALID`).
+  - Historical SQLite `quarantine`, `canonical_events`, and `audit_log` rows that previously recorded `"MALFORMED"` for sanitizer rejections remain valid and replay deterministically under `HistoricalReplayEngine` and `IncidentReplayEngine`.

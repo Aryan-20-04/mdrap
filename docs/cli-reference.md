@@ -2,7 +2,7 @@
 
 Complete, authoritative reference for the `mdrap` command-line interface, generated directly from the live `argparse` definition.
 
-Total canonical commands documented: **65** (with 75 aliases; 140 total parser entries).
+Total canonical commands documented: **66** (with 76 aliases; 142 total parser entries).
 
 ## Global Options
 
@@ -57,6 +57,7 @@ Total canonical commands documented: **65** (with 75 aliases; 140 total parser e
 | [`mbo`](#mbo) | `l3` | Inspect Level-3 Market-By-Order (MBO) FIFO queue ranks and L2 book projection (§18, §26) |
 | [`metrics`](#metrics) | `telemetry` | Export engine latency, throughput, and memory metrics in Prometheus format |
 | [`plugins`](#plugins) | *none* | List installed plugins and extension entry points |
+| [`quickstart`](#quickstart) | `qs` | Run bundled 100-tick sample dataset end-to-end (<5s) |
 | [`query`](#query) | `q` | Inspect stored data: health, latest, lineage, quarantine |
 | [`replay`](#replay) | `rep` | Replay archived raw events through the pipeline |
 | [`report`](#report) | `reg` | Generate institutional fund regulatory compliance reports (SEC 13F, MiFID II RTS 28) |
@@ -460,7 +461,7 @@ Total canonical commands documented: **65** (with 75 aliases; 140 total parser e
 
 ### `demo`
 
-**Description:** Execute bundled 50k-event run and open live desk navigator
+**Description:** Run unified <10s reliability demo (ingest, quarantine, Merkle proof, WAL recovery, replay, exports)
 
 **Aliases:** `dm`
 
@@ -471,6 +472,7 @@ Total canonical commands documented: **65** (with 75 aliases; 140 total parser e
 | Option | Description |
 | --- | --- |
 | `--db` | Database path (default: `data/mdrap.db`) |
+| `-o`, `--output-dir` | Directory for demo database, JSON/CSV exports, evidence, and postmortem report (default: `demo/output`) |
 
 ---
 
@@ -867,6 +869,25 @@ Total canonical commands documented: **65** (with 75 aliases; 140 total parser e
 | `--lineage` | Lineage for event ID |
 | `--health` | Feed health summary |
 | `--quarantine` | Quarantine sample |
+
+---
+
+### `quickstart`
+
+**Description:** Run bundled 100-tick sample dataset end-to-end (<5s)
+
+**Aliases:** `qs`
+
+**Usage:** `mdrap quickstart [OPTIONS]`
+
+#### Options
+
+| Option | Description |
+| --- | --- |
+| `--json` | Output structured JSON instead of formatted tables |
+| `--pretty` | Force rich terminal UI formatting even in non-interactive/redirected contexts |
+| `--no-color`, `--plain` | Suppress all ANSI color and styling (honors NO_COLOR=1) |
+| `--wal-dir` | Optional persistent directory for sample WAL output |
 
 ---
 
@@ -1453,6 +1474,7 @@ Total canonical commands documented: **65** (with 75 aliases; 140 total parser e
 | `--venue` | Default venue adapter (default: `binance`). |
 | `--symbol` | Default trading symbol (default: `BTCUSDT`). |
 | `-f`, `--force` | Overwrite existing configuration file if present. |
+| `--preset` | Preset configuration template (`default`, `crypto-ws`). |
 
 ---
 

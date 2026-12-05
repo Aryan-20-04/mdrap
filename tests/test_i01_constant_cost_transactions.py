@@ -144,8 +144,8 @@ def test_i01_lockstep_oracle_exactness():
     )
 
 
-def test_i01_universe_scale_step_latency_flat():
-    """Verify that Engine.step() latency stays flat (O(1)) as universe scales from 24 to 3,000."""
+def _run_universe_scale_steps() -> dict[int, tuple[float, float]]:
+    """Run Engine.step across 24..3,000 instruments and return p50/p99 latencies."""
     clock = SystemClock()
     sample_size = 500
 
@@ -185,8 +185,9 @@ def test_i01_universe_scale_step_latency_flat():
             inst = f"SYM_{(50 + i) % num_instruments:04d}"
             raw = _make_market_raw(50 + i, source="SRC_A", instrument=inst, price=100.0)
             t0 = time.perf_counter_ns()
-            st, _ = engine.step(st, raw, clock, offset=50 + i)
+            st, dec = engine.step(st, raw, clock, offset=50 + i)
             t1 = time.perf_counter_ns()
+            assert dec.offset == 50 + i
             lats_us.append((t1 - t0) / 1000.0)
 
         engine.close()
@@ -195,17 +196,29 @@ def test_i01_universe_scale_step_latency_flat():
         p99 = percentile(lats_us, 0.99)
         results[num_instruments] = (p50, p99)
 
-    # In the audit baseline with clone(), p50 was:
-    # 24: 24.7 us | 200: 63.1 us | 1000: 533.9 us | 3000: 1,518 us (61x explosion!)
-    # With Transaction undo journal, p50 should comfortably remain sub-50 us at 3,000 instruments!
+    return results
+
+
+def test_i01_universe_scale_step_latency_flat():
+    """Functional check: Engine.step() processes events cleanly from 24 to 3,000 instruments."""
+    results = _run_universe_scale_steps()
+    for n in (24, 200, 1000, 3000):
+        assert n in results
+        p50, p99 = results[n]
+        assert p99 >= p50 > 0.0
+
+
+@pytest.mark.timing
+def test_i01_universe_scale_step_latency_flat_timing():
+    """Verify that Engine.step() wall-clock latency stays flat (O(1)) as universe scales from 24 to 3,000."""
+    results = _run_universe_scale_steps()
     p50_24, _ = results[24]
-    p50_3000, p99_3000 = results[3000]
+    p50_3000, _ = results[3000]
 
     print(f"\nScaling Benchmark Results: {results}")
     assert p50_3000 < 100.0, (
         f"Step p50 at 3,000 instruments degraded: {p50_3000:.2f} us (must be < 100.0 us)"
     )
-    # The ratio of 3,000 instruments p50 to 24 instruments p50 must be < 6.0x (not 60x!)
     ratio = p50_3000 / max(p50_24, 1.0)
     assert ratio < 6.0, (
         f"Step latency scaled superlinearly with universe size: ratio={ratio:.2f}x (p50_24={p50_24:.2f} us, p50_3000={p50_3000:.2f} us)"

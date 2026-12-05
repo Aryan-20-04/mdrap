@@ -17,6 +17,8 @@ from typing import Generator
 import warnings
 import zlib
 
+from ._durability import fsync_fd
+
 from .shm import (
     SLOT_SIZE,
     SLOT_STRUCT,
@@ -319,9 +321,11 @@ class BinaryJournal:
             self._mm.flush()
             if self._fd is not None:
                 try:
-                    os.fsync(self._fd)
-                except OSError:
-                    pass
+                    fsync_fd(self._fd)
+                except OSError as exc:
+                    self._fsync_errors = getattr(self, "_fsync_errors", 0) + 1
+                    logger.warning("BinaryJournal flush fsync failed: %s", exc)
+                    raise
 
     def close(self, truncate_to_used: bool = False) -> None:
         """Close journal mapping and file descriptor."""
@@ -339,11 +343,13 @@ class BinaryJournal:
                     used_bytes = JOURNAL_HEADER_SIZE + (self._record_count * SLOT_SIZE)
                     os.ftruncate(self._fd, used_bytes)
                 try:
-                    os.fsync(self._fd)
-                except OSError:
-                    pass
-                os.close(self._fd)
-                self._fd = None
+                    fsync_fd(self._fd)
+                except OSError as exc:
+                    self._fsync_errors = getattr(self, "_fsync_errors", 0) + 1
+                    logger.warning("BinaryJournal close fsync failed: %s", exc)
+                finally:
+                    os.close(self._fd)
+                    self._fd = None
         except Exception as exc:
             logger.debug("Error during journal close: %s", exc)
 

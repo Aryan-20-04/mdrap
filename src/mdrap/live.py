@@ -263,6 +263,10 @@ class LiveConnector:
         Falls back to urllib.request on socket drop or redirect.
         """
         parsed = urllib.parse.urlparse(url)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+            raise ValueError(
+                f"Unsupported feed URL scheme {parsed.scheme!r}; only http and https are allowed"
+            )
         host = parsed.netloc
         if host in self._rate_limit_backoffs:
             if time.time() < self._rate_limit_backoffs[host]:
@@ -275,7 +279,7 @@ class LiveConnector:
         ) is not None or hasattr(urllib.request.urlopen, "assert_called"):
             try:
                 req = urllib.request.Request(url, headers=self._headers)
-                with urllib.request.urlopen(
+                with urllib.request.urlopen(  # nosec B310
                     req, timeout=self.timeout, context=self._ctx
                 ) as resp:
                     raw = resp.read()
@@ -344,7 +348,7 @@ class LiveConnector:
         except Exception:
             try:
                 req = urllib.request.Request(url, headers=self._headers)
-                with urllib.request.urlopen(
+                with urllib.request.urlopen(  # nosec B310
                     req, timeout=self.timeout, context=self._ctx
                 ) as resp:
                     return json.loads(resp.read().decode("utf-8"))

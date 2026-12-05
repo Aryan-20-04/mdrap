@@ -290,6 +290,7 @@ def test_multithreaded_fastpath_safety():
     assert not errors, f"Encountered concurrency errors in FastQualityEngine: {errors}"
 
 
+@pytest.mark.native
 def test_fastpath_evaluate_batch_scratch_reuse():
     """Verify FastQualityEngine.evaluate_batch reuses scratch buffers across multiple sizes."""
     eng = FastQualityEngine(thread_safe=True)
@@ -495,8 +496,18 @@ def test_split_sequence_domains_parity_and_gaps():
         (EventType.TRADE, 5000, QualityStatus.VALID, False),
         (EventType.QUOTE, 101, QualityStatus.VALID, False),
         (EventType.TRADE, 5001, QualityStatus.VALID, False),
-        (EventType.QUOTE, 103, QualityStatus.SUSPICIOUS, True),   # Genuine quote gap (102 skipped)
-        (EventType.TRADE, 5004, QualityStatus.SUSPICIOUS, True),  # Genuine trade gap (5002-5003 skipped)
+        (
+            EventType.QUOTE,
+            103,
+            QualityStatus.SUSPICIOUS,
+            True,
+        ),  # Genuine quote gap (102 skipped)
+        (
+            EventType.TRADE,
+            5004,
+            QualityStatus.SUSPICIOUS,
+            True,
+        ),  # Genuine trade gap (5002-5003 skipped)
     ]
     for idx, (etype, seq, exp_status, exp_gap) in enumerate(split_stream):
         r_py = py_split.evaluate(_mk(f"s-py-{idx}", etype, seq, inst="BTC/USD"))
@@ -512,3 +523,77 @@ def test_split_sequence_domains_parity_and_gaps():
     assert ac_cfg.for_instrument("ETH/USD").split_sequence_domains is True
     assert ac_cfg.for_instrument("AAPL").split_sequence_domains is False
 
+
+def test_process_sbe_stream_optional_out_buffer_parity(monkeypatch):
+    """process_sbe_stream supports preallocated `out` reuse while keeping `out=None` isolated."""
+    import ctypes
+    from mdrap.fastpath import _CFastResult
+    from mdrap.sbe import pack_sbe_tick
+
+    def _build_batch(seq_base: int, flip_second_crossed: bool) -> bytearray:
+        buf = bytearray(2 * 128)
+        buf[0:128] = pack_sbe_tick(
+            seq=seq_base,
+            symbol="AAPL",
+            source="SBE_OUT_TEST",
+            price=150.0,
+            size=10.0,
+            bid=149.9,
+            ask=150.1,
+            status="VALID",
+        )
+        buf[128:256] = pack_sbe_tick(
+            seq=seq_base + 1,
+            symbol="AAPL",
+            source="SBE_OUT_TEST",
+            price=150.0,
+            size=10.0,
+            bid=150.5 if flip_second_crossed else 149.9,
+            ask=150.0 if flip_second_crossed else 150.1,
+            status="VALID",
+        )
+        return buf
+
+    def _run_modes(eng: FastQualityEngine, seq_start: int) -> None:
+        b1 = _build_batch(seq_start, flip_second_crossed=False)
+        b2 = _build_batch(seq_start + 10, flip_second_crossed=True)
+
+        # Default out=None allocates isolated arrays across calls
+        vc1, r1 = eng.process_sbe_stream(b1, 2)
+        vc2, r2 = eng.process_sbe_stream(b2, 2)
+        assert vc1 == 2 and vc2 == 1
+        assert (r1[1].status, r1[1].reason_mask) == (0, 0)
+        assert r2[1].status == 2 and (r2[1].reason_mask & (1 << 6)) != 0
+
+        # Preallocated out buffer can be reused explicitly
+        reused = (_CFastResult * 3)()
+        reused[0]._reserved = 99
+        reused[1]._reserved = 99
+        vc3, r3 = eng.process_sbe_stream(
+            _build_batch(seq_start + 20, flip_second_crossed=True), 2, out=reused
+        )
+        assert r3 is reused and vc3 == 1
+        assert r3[1].status == 2 and r3[1]._reserved == 0
+
+        vc4, r4 = eng.process_sbe_stream(
+            _build_batch(seq_start + 30, flip_second_crossed=False), 2, out=reused
+        )
+        assert r4 is reused and vc4 == 2
+        assert (r4[1].status, r4[1].reason_mask, r4[1]._reserved) == (0, 0, 0)
+
+        # Validation errors match across native and fallback paths
+        with pytest.raises(ValueError, match="capacity"):
+            eng.process_sbe_stream(b1, 4, out=reused)
+        with pytest.raises(ValueError, match="non-negative"):
+            eng.process_sbe_stream(b1, -1, out=reused)
+        with pytest.raises(TypeError, match="ctypes Array"):
+            eng.process_sbe_stream(b1, 2, out=(ctypes.c_uint8 * 64)())
+
+    # 1. Default mode (native C when loaded, fallback when disabled)
+    _run_modes(FastQualityEngine(), seq_start=9_100_000)
+
+    # 2. Force pure-Python fallback path inside the same run
+    import mdrap.fastpath as fp_mod
+
+    monkeypatch.setattr(fp_mod, "_NATIVE_LIB", None)
+    _run_modes(FastQualityEngine(), seq_start=9_200_000)

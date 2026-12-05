@@ -1065,31 +1065,151 @@ def cmd_core(args):
 
 
 def cmd_demo(args):
-    """Run self-contained 50k-event execution opening live desk view."""
-    console = Console()
-    console.print(
-        Panel(
-            "[bold cyan]MDRAP Interactive Live Desk Demo[/bold cyan]\n[dim]Streaming 50,000 synthetic market events into SQLite WAL and launching Desk Navigator...[/dim]",
-            border_style="cyan",
-        )
-    )
+    """Run unified offline reliability demo in <10s with replay and exports."""
+    from ..demo_runner import run_unified_demo
 
-    args.events = 50_000
-    args.seed = 42
-    args.version = "v1"
-    args.fastpath = True
-    args.analytics = True
-    args.dashboard = False
-    args.strict_sync = False
-    args.no_sync = True
-    args.archive = False
-    args.db = "data/mdrap.db"
-    cmd_run(args)
+    out_dir = getattr(args, "output_dir", "demo/output") or "demo/output"
+    db_arg = getattr(args, "db", "data/mdrap.db")
+    db_override = db_arg if db_arg and db_arg != "data/mdrap.db" else None
+    result = run_unified_demo(output_dir=out_dir, db_path=db_override)
 
-    if getattr(args, "json", False) or not sys.stdin.isatty():
+    if getattr(args, "json", False):
+        print(json.dumps(result, indent=2))
         return
 
-    from ..navigator import MDRAPNavigator
+    console = Console()
+    tbl = Table(title="MDRAP Unified Reliability Demo", border_style="cyan")
+    tbl.add_column("Stage / Metric", style="bold cyan")
+    tbl.add_column("Verified Outcome", style="bold green")
+    counts = result["quality_counts"]
+    tbl.add_row("Events Processed", str(result["events_processed"]))
+    tbl.add_row(
+        "Quality Classification",
+        f"VALID={counts.get('VALID', 0)}, SUSPICIOUS={counts.get('SUSPICIOUS', 0)}, INVALID={counts.get('INVALID', 0)}",
+    )
+    tbl.add_row("Incident Recorded", result["incident_id"])
+    tbl.add_row("RFC 6962 Merkle Proof", f"VERIFIED ({result['merkle_root'][:16]}...)")
+    tbl.add_row("WAL Crash Recovery", str(result["wal_recovered"]))
+    tbl.add_row(
+        "Deterministic Replay",
+        f"{result['replay_reproducible']} ({result['replay_events']} events)",
+    )
+    tbl.add_row("Elapsed Time", f"{result['elapsed_ms']:.2f} ms")
+    console.print()
+    console.print(tbl)
+    art = result["artifacts"]
+    console.print(
+        f"[dim]Artifacts written to {out_dir}: JSON ({art['json']}), CSV ({art['csv']}), Report ({art['markdown']})[/dim]\n"
+    )
 
-    nav = MDRAPNavigator(console=console, db_path=args.db)
-    nav.run()
+
+def cmd_quickstart(args):
+    """Run bundled sample dataset (<5s) demonstrating ingestion, quarantine, and WAL recovery."""
+    import importlib.resources
+    import tempfile
+    import time as _time
+    from ..engine import Engine
+    from ..ingestlog import IngestLog
+    from ..fastpath import HAS_FASTPATH, is_available
+    from ..models import QualityStatus, RawEvent
+
+    json_mode = bool(getattr(args, "json", False))
+    keep_dir = getattr(args, "wal_dir", None)
+    tmp_ctx = None if keep_dir else tempfile.TemporaryDirectory(prefix="mdrap_qs_")
+    wal_dir = str(keep_dir) if keep_dir else tmp_ctx.name
+
+    try:
+        sample_file = importlib.resources.files("mdrap.samples").joinpath(
+            "sample_ticks.jsonl"
+        )
+        lines = [
+            ln.strip()
+            for ln in sample_file.read_text(encoding="utf-8").splitlines()
+            if ln.strip()
+        ]
+        t0 = _time.perf_counter_ns()
+        counts = {"VALID": 0, "SUSPICIOUS": 0, "INVALID": 0}
+        quarantine_samples: list[dict[str, object]] = []
+
+        engine = Engine(wal_dir, fsync_policy="always", staleness_threshold_s=1e12)
+        try:
+            for idx, raw_line in enumerate(lines, 1):
+                payload = json.loads(raw_line)
+                ev = RawEvent(
+                    source=str(payload.get("source", "SAMPLE")),
+                    raw_id=f"qs-{idx}",
+                    payload=payload,
+                    receive_timestamp=float(
+                        payload.get("receive_ts", 1700000000.0 + idx)
+                    ),
+                )
+                decision = engine.submit(ev)
+                st_val = decision.quality_status.value
+                counts[st_val] = counts.get(st_val, 0) + 1
+                if decision.quality_status != QualityStatus.VALID:
+                    quarantine_samples.append(
+                        {
+                            "instrument": payload.get("instrument"),
+                            "seq": payload.get("sequence"),
+                            "status": st_val,
+                            "reasons": list(decision.reasons),
+                        }
+                    )
+        finally:
+            engine.close()
+
+        reopened = IngestLog(wal_dir, fsync_policy="always")
+        try:
+            recovered_count = sum(1 for _ in reopened.iter_from(0))
+        finally:
+            reopened.close()
+
+        elapsed_ms = round((_time.perf_counter_ns() - t0) / 1_000_000.0, 2)
+        summary = {
+            "status": "OK",
+            "events_processed": len(lines),
+            "counts": counts,
+            "wal_recovered_records": recovered_count,
+            "anomalies": quarantine_samples,
+            "native_fastpath": HAS_FASTPATH and is_available(),
+            "elapsed_ms": elapsed_ms,
+        }
+        if json_mode:
+            print(json.dumps(summary, indent=2))
+            return 0
+
+        console = Console()
+        t = Table(title="MDRAP 5-Second Quickstart Summary", show_lines=False)
+        t.add_column("Metric", style="bold cyan")
+        t.add_column("Value", style="white")
+        t.add_row("Sample Events Processed", str(summary["events_processed"]))
+        t.add_row(
+            "VALID / SUSPICIOUS / INVALID",
+            f"{counts['VALID']} / {counts['SUSPICIOUS']} / {counts['INVALID']}",
+        )
+        t.add_row(
+            "WAL Crash-Recovery Check",
+            f"{recovered_count}/{len(lines)} records replayed cleanly",
+        )
+        t.add_row(
+            "Execution Engine",
+            "Native C Fastpath"
+            if summary["native_fastpath"]
+            else "Pure Python Fallback",
+        )
+        t.add_row("Elapsed Time", f"{elapsed_ms:.2f} ms")
+        console.print()
+        console.print(t)
+        if quarantine_samples:
+            console.print("[yellow]Detected anomalies in bundled sample:[/yellow]")
+            for item in quarantine_samples[:5]:
+                console.print(
+                    f"  - {item['instrument']} seq={item['seq']} -> {item['status']} {item['reasons']}"
+                )
+        console.print(
+            "\n[dim]Next: run [cyan]mdrap doctor[/cyan] or [cyan]mdrap live BTC/USD --limit 20[/cyan][/dim]\n"
+        )
+        return 0
+    finally:
+        if tmp_ctx is not None:
+            tmp_ctx.cleanup()

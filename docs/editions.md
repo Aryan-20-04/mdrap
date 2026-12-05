@@ -2,7 +2,7 @@
 
 **Document Version:** 1.0.0  
 **Effective Date:** 2026-10-15  
-**Applies To:** MDRAP Free/Core Engine (`mdrap-core`) and Commercial/Companion Extensions  
+**Applies To:** MDRAP Free/Core Engine (`mdrap`) and Commercial/Companion Extensions  
 **Audience:** Operators, Quantitative Developers, Architecture Maintainers, and Commercial Licensees
 
 ---
@@ -11,7 +11,7 @@
 
 MDRAP follows a clean **Open-Core Architecture**:
 
-1. **Free / Open-Source Core (`mdrap-core`)**:
+1. **Free / Open-Source Core (`mdrap`)**:
    - **100% Permissive MIT License**.
    - Built exclusively on Python standard library primitives with an optional native C hot-path accelerator (`fastpath.c`).
    - Focused strictly on **single-node market data reliability**: normalization, schema validation, anomaly detection, atomic Write-Ahead Log (WAL) durability, and sub-microsecond shared memory IPC.
@@ -27,15 +27,15 @@ MDRAP follows a clean **Open-Core Architecture**:
 
 ## 2. Comprehensive Feature Matrix
 
-| Functional Domain | Free / Open-Source Core (`mdrap-core`) | Commercial / Companion Packages | Module Location & Tier |
+| Functional Domain | Free / Open-Source Core (`mdrap`) | Commercial / Companion Packages | Module Location & Tier |
 |---|---|---|---|
 | **License & Redistribution** | **100% MIT License**; unrestricted commercial and private use. | **Commercial / Proprietary / Add-on License**; private distribution. | Core: Root / `src/mdrap`<br>Commercial: `packages/` |
 | **External Dependencies** | **Zero mandatory dependencies** (pure Python stdlib + optional C compiler). | May depend on domain libraries (`numpy`, `scipy`, `pyarrow`, etc.). | Core: `pyproject.toml` |
-| **Feed Ingestion & Protocols** | NASDAQ ITCH, Simple Binary Encoding (SBE), CME MDP 3.0 SBE decoder (`cme.py`), Eurex T7 decoder (`eurex.py`), WebSockets (Binance, Kraken, Coinbase), REST snapshots, PCAP playback. | Hardware kernel-bypass feeds (Solarflare EF_VI / DPDK multicast A/B feed arbiters, OPRA binary feeds, ICE iMpact). | Core: `src/mdrap/gateway*.py`, `src/mdrap/sbe.py`, `src/mdrap/itch.py`, `src/mdrap/cme.py`, `src/mdrap/eurex.py` |
+| **Feed Ingestion & Protocols** | NASDAQ ITCH, Simple Binary Encoding (SBE), WebSockets (Binance, Kraken, Coinbase), REST snapshots. | Hardware kernel-bypass feeds (Solarflare EF_VI / DPDK multicast A/B feed arbiters, CME/Eurex proprietary binary decoders, OPRA). | Core: `src/mdrap/gateway.py`, `src/mdrap/sbe.py`, `src/mdrap/itch.py`, `src/mdrap/ws_feed.py` |
 | **Validation & Quality Engine** | **7 core rule dimensions (15 rule definitions MD001–MD015)**: Crossed quotes, sequence gaps, duplicates, negative prices, future/stale timestamps, abnormal spread, Welford statistical sigma filter. Non-downgradable quality states (`INVALID > SUSPICIOUS > VALID`). | Advanced ML-driven spoofing detection, quote stuffing heuristics, latency arbitrage pattern filters. | Core: `src/mdrap/quality.py`, `rules.def`, `rules.py` |
 | **Hot-Path Acceleration** | Native C SIMD (AVX2) hot-path kernel (`fastpath.c`) with **100% pure-Python fallback parity**. | Custom FPGA / ASIC register maps, kernel-bypass Solarflare EF_VI / DPDK drivers. | Core: `src/mdrap/fastpath.c`, `src/mdrap/mdrap_core.c` |
 | **Durability & Persistence** | High-throughput segmented Write-Ahead Log (WAL) with **IEEE 802.3 CRC-32**, atomic batch commits, and automatic crash-tail salvage (`IngestLog`). SQLite WAL projection. | Columnar historical Parquet archives (`chd.py`), ClickHouse, TimescaleDB, and cloud S3 tiered offloaders. | Core: `src/mdrap/ingestlog.py`, `src/mdrap/storage.py` |
-| **IPC & Tick Distribution** | **Lock-free SPSC Seqlock Shared Memory ring buffer** (`/dev/shm` / Windows named mapping, 128-byte slots) and localhost TCP streaming socket fan-out. | Distributed multi-node message fabric, WAN cross-region replication, low-latency multicast brokers. | Core: `src/mdrap/shm.py`, `src/mdrap/gateway_tcp.py` |
+| **IPC & Tick Distribution** | **Lock-free SPSC Seqlock Shared Memory ring buffer** (Windows named mapping / POSIX SHM, 128-byte slots) and localhost TCP streaming socket fan-out. | Distributed multi-node message fabric, WAN cross-region replication, low-latency multicast brokers. | Core: `src/mdrap/shm.py`, `src/mdrap/service.py` |
 | **Derivatives & Options Pricing** | **None** (Out of core scope). | **Black-Scholes-Merton (BSM)**, Cox-Ross-Rubinstein (CRR) binomial trees for American options, Greeks ($\Delta, \Gamma, \Theta, \mathcal{V}, \rho$), Implied Volatility solver, Options chains. | Commercial: `packages/mdrap-options/` (Pruned from core) |
 | **Transaction Cost Analysis (TCA)** | **None** (Out of core scope). | Sub-microsecond slippage vs NBBO, **SEC Rule 605/606** and **MiFID II RTS 27/28** compliance reporting, Effective vs Quoted spread, Broker scorecards. | Commercial: `packages/mdrap-analytics/` (Pruned from core) |
 | **Portfolio Risk Engine** | **None** (Out of core scope). | Historical, Parametric, and Monte Carlo **Value-at-Risk (VaR)**, Expected Shortfall (CVaR), Portfolio drawdown circuit breakers, Position limits. | Commercial: `packages/mdrap-analytics/` (Pruned from core) |
@@ -50,12 +50,12 @@ MDRAP follows a clean **Open-Core Architecture**:
 To ensure both editions remain reliable, testable, and independently deployable:
 
 1. **One-Way Dependency Invariant**:
-   - `mdrap-core` **NEVER** imports, references, or requires any package from `packages/` or external commercial modules.
-   - Commercial packages **MAY** import from `mdrap-core` (e.g. `from mdrap.models import CanonicalEvent`).
+   - `mdrap` **NEVER** imports, references, or requires any package from `packages/` or external commercial modules.
+   - Commercial packages **MAY** import from `mdrap` (e.g. `from mdrap.models import CanonicalEvent`).
 
 2. **Standardized Event Contract**:
    - All components exchange data using the immutable, slotted `CanonicalEvent` dataclass or 128-byte SBE binary frames.
-   - Downstream packages must adapt to `CanonicalEvent` rather than requiring `mdrap-core` to mutate its internal layout.
+   - Downstream packages must adapt to `CanonicalEvent` rather than requiring `mdrap` to mutate its internal layout.
 
 3. **Companion Package Segregation**:
    - In core v6.0.8, modules transitioned to companion packages (`options.py`, `tca.py`, `risk.py`, `strategy_sdk.py`, `vessel.py`) were completely removed from the core package to minimize attack surface and binary footprint.
@@ -96,10 +96,10 @@ If you add or modify fields in `CanonicalEvent`, `RawEvent`, or `EventType`:
 
 1. **Work in `packages/` or Private Repos**:
    - Make all feature changes within the standalone companion directories (`packages/mdrap-options`, `packages/mdrap-analytics`, etc.).
-2. **Verify Against `mdrap-core` Minimum Version**:
+2. **Verify Against `mdrap` Minimum Version**:
    - In the companion's `pyproject.toml`, declare the compatible core dependency range:
      ```toml
-     dependencies = ["mdrap-core>=3.1.0"]
+     dependencies = ["mdrap>=6.0.0"]
      ```
 3. **Never Add Commercial Logic to `src/mdrap/`**:
    - Commercial extensions remain decoupled from core read-only infrastructure.
@@ -112,7 +112,7 @@ Before performing any release or pushing to a public repository:
    - Ensure `packages/` is listed in `.gitignore` so proprietary companion code is never tracked in the public Git tree.
 2. **Run Release Inspection**:
    - Run `python -m pytest tests/test_phase8_edition_boundaries.py tests/test_phase10_ci_and_release.py -v`.
-   - Verify that `mdrap-core` builds cleanly without companion packages:
+   - Verify that `mdrap` builds cleanly without companion packages:
      ```bash
      python -m build --sdist --wheel --no-isolation
      ```

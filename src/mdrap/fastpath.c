@@ -145,6 +145,15 @@ enum ReasonBits {
 #define FE_HAS_BID_SZ      0x10u
 #define FE_HAS_ASK_SZ      0x20u
 #define FE_TS_NANOSECONDS  0x40u         /* timestamps are uint64 nanoseconds since epoch */
+#define FE_VENUE_SHIFT     28u
+#define FE_VENUE_MASK      0x70000000u
+#define FE_VENUE_NONE      0u
+#define FE_VENUE_XNSE      1u
+#define FE_VENUE_XETR      2u
+#define FE_VENUE_XTKS      3u
+#define NSE_CIRCUIT_FILTER_RATIO           0.10
+#define XETR_VOLATILITY_INTERRUPTION_RATIO 0.05
+#define TSE_SPECIAL_QUOTE_RATIO            0.08
 
 #pragma pack(push, 8)
 typedef struct {
@@ -761,20 +770,33 @@ static void evaluate_nolock(FastEngine *eng, const FastEvent *ev, FastResult *re
             const double px = ev->price;
             int anomaly = 0;
             double sd2 = 0.0;
+            double mean_snap = 0.0;
+            double dev = 0.0;
             if (sl->n >= MIN_SAMPLES_FOR_VARIANCE) {
-                const double mean = sl->mean;
+                mean_snap = sl->mean;
                 double var = sl->m2 * eng->inv_n[sl->n];
                 if (var < 0.0) var = 0.0;
-                const double fl = eng->price_sigma_floor_rel * fabs(mean);
+                const double fl = eng->price_sigma_floor_rel * fabs(mean_snap);
                 sd2 = var > fl * fl ? var : fl * fl;                  /* sigma floor */
-                const double dev = px - mean;
+                dev = px - mean_snap;
                 if (sl->n >= eng->price_min_samples)
                     anomaly = (dev * dev) > (eng->price_anomaly_stddev * eng->price_anomaly_stddev * sd2);  /* no sqrt */
                 else
-                    anomaly = fabs(mean) > 0.0 && fabs(dev) > WARMUP_PRICE_DEV_RATIO * fabs(mean);   /* warm-up: coarse jump test only */
+                    anomaly = fabs(mean_snap) > 0.0 && fabs(dev) > WARMUP_PRICE_DEV_RATIO * fabs(mean_snap);   /* warm-up: coarse jump test only */
             }
             if (anomaly) {
                 mark(res, STATUS_SUSPICIOUS, REASON_PRICE_ANOMALY);
+                if ((ev->present_mask & FE_MASK_VALID) && mean_snap > 0.0) {
+                    const uint32_t venue_code = (ev->present_mask & FE_VENUE_MASK) >> FE_VENUE_SHIFT;
+                    const double ratio = fabs(dev) / mean_snap;
+                    if (venue_code == FE_VENUE_XNSE && ratio >= NSE_CIRCUIT_FILTER_RATIO) {
+                        mark(res, STATUS_SUSPICIOUS, REASON_CIRCUIT_FILTER_BREACH);
+                    } else if (venue_code == FE_VENUE_XETR && ratio >= XETR_VOLATILITY_INTERRUPTION_RATIO) {
+                        mark(res, STATUS_SUSPICIOUS, REASON_VOLATILITY_INTERRUPTION);
+                    } else if (venue_code == FE_VENUE_XTKS && ratio >= TSE_SPECIAL_QUOTE_RATIO) {
+                        mark(res, STATUS_SUSPICIOUS, REASON_SPECIAL_QUOTE_INDICATION);
+                    }
+                }
                 /* regime-shift handling: K consecutive mutually consistent anomalies => accept the new level */
                 double band = eng->price_anomaly_stddev * sqrt(sd2);
                 const double rel = eng->price_reseed_band_rel * fabs(px);
@@ -1027,14 +1049,11 @@ EXPORT void fastpath_engine_replay_record(
     uint8_t status, uint8_t is_crossed, double exchange_ts, double ingest_ts, double broadcast_ts, double engine_us
 ) {
     if (!eng) return;
+    MD_LOCK(&eng->lock);
     uint32_t slot = (uint32_t)(seq & REPLAY_RING_MASK);
     FastReplayRecord *rec = &eng->replay_ring[slot];
     rec->is_valid = 0;
-#if defined(_MSC_VER)
-    _ReadWriteBarrier();
-#else
-    __asm__ __volatile__("" ::: "memory");
-#endif
+    MD_FENCE_RELEASE();
     rec->seq = seq;
     strncpy(rec->symbol, symbol ? symbol : "", sizeof(rec->symbol) - 1);
     rec->symbol[sizeof(rec->symbol) - 1] = '\0';
@@ -1047,11 +1066,7 @@ EXPORT void fastpath_engine_replay_record(
     rec->status = status; rec->is_crossed = is_crossed;
     rec->exchange_ts = exchange_ts; rec->ingest_ts = ingest_ts; rec->broadcast_ts = broadcast_ts;
     rec->engine_us = engine_us;
-#if defined(_MSC_VER)
-    _ReadWriteBarrier();
-#else
-    __asm__ __volatile__("" ::: "memory");
-#endif
+    MD_FENCE_RELEASE();
     rec->is_valid = 1;
 
     /* window bookkeeping: derive min from max so an out-of-order older seq can never widen it */
@@ -1059,6 +1074,7 @@ EXPORT void fastpath_engine_replay_record(
     if (eng->replay_max_seq >= REPLAY_RING_SIZE) eng->replay_min_seq = eng->replay_max_seq - REPLAY_RING_SIZE + 1;
     else if (eng->replay_total_recorded == 0 || seq < eng->replay_min_seq) eng->replay_min_seq = seq;
     eng->replay_total_recorded++;
+    MD_UNLOCK(&eng->lock);
 }
 
 /* Clamp [from,to] to what the ring can actually hold; returns 0 when nothing can match.
@@ -1077,7 +1093,11 @@ EXPORT int32_t fastpath_engine_replay_slice(
     FastReplayRecord *out_records, int32_t max_out
 ) {
     if (!eng || to_seq < from_seq || max_out <= 0 || !out_records) return 0;
-    if (!replay_clamp(eng, &from_seq, &to_seq)) return 0;
+    MD_LOCK(&eng->lock);
+    if (!replay_clamp(eng, &from_seq, &to_seq)) {
+        MD_UNLOCK(&eng->lock);
+        return 0;
+    }
     int32_t count = 0;
     int filter_sym = (symbol != NULL && symbol[0] != '\0' && strcmp(symbol, "ALL") != 0);
     for (uint64_t s = from_seq; ; ++s) {
@@ -1085,6 +1105,7 @@ EXPORT int32_t fastpath_engine_replay_slice(
         uint32_t slot = (uint32_t)(s & REPLAY_RING_MASK);
         FastReplayRecord *rec = &eng->replay_ring[slot];
         if (rec->is_valid && rec->seq == s) {
+            MD_FENCE_ACQUIRE();
             FastReplayRecord snap = *rec;
             if (snap.is_valid && snap.seq == s) {
                 if (!filter_sym || strcmp(snap.symbol, symbol) == 0) {
@@ -1095,6 +1116,7 @@ EXPORT int32_t fastpath_engine_replay_slice(
         }
         if (s == to_seq) break;                      /* terminates even when to_seq == UINT64_MAX */
     }
+    MD_UNLOCK(&eng->lock);
     return count;
 }
 
@@ -1104,7 +1126,11 @@ EXPORT int32_t fastpath_engine_replay_binary_slice(
 ) {
     int32_t frame_len = (int32_t)sizeof(FastBinTickFrame); // 92 bytes
     if (!eng || to_seq < from_seq || max_bytes < frame_len || !out_bytes) return 0;
-    if (!replay_clamp(eng, &from_seq, &to_seq)) return 0;
+    MD_LOCK(&eng->lock);
+    if (!replay_clamp(eng, &from_seq, &to_seq)) {
+        MD_UNLOCK(&eng->lock);
+        return 0;
+    }
     int32_t frames_written = 0;
     int32_t offset = 0;
     int filter_sym = (symbol != NULL && symbol[0] != '\0' && strcmp(symbol, "ALL") != 0);
@@ -1113,6 +1139,7 @@ EXPORT int32_t fastpath_engine_replay_binary_slice(
         uint32_t slot = (uint32_t)(s & REPLAY_RING_MASK);
         FastReplayRecord *rec = &eng->replay_ring[slot];
         if (rec->is_valid && rec->seq == s) {
+            MD_FENCE_ACQUIRE();
             if (!filter_sym || strcmp(rec->symbol, symbol) == 0) {
                 FastBinTickFrame *frame = (FastBinTickFrame *)(out_bytes + offset);
                 frame->magic[0] = 'M';
@@ -1144,6 +1171,7 @@ EXPORT int32_t fastpath_engine_replay_binary_slice(
         }
         if (s == to_seq) break;
     }
+    MD_UNLOCK(&eng->lock);
     return frames_written;
 }
 
@@ -1151,18 +1179,22 @@ EXPORT void fastpath_engine_replay_stats(
     FastEngine *eng, uint64_t *out_min_seq, uint64_t *out_max_seq, uint64_t *out_total_recorded, int32_t *out_capacity
 ) {
     if (!eng) return;
+    MD_LOCK(&eng->lock);
     if (out_min_seq) *out_min_seq = eng->replay_min_seq;
     if (out_max_seq) *out_max_seq = eng->replay_max_seq;
     if (out_total_recorded) *out_total_recorded = eng->replay_total_recorded;
     if (out_capacity) *out_capacity = REPLAY_RING_SIZE;
+    MD_UNLOCK(&eng->lock);
 }
 
 EXPORT void fastpath_engine_replay_clear(FastEngine *eng) {
     if (!eng) return;
+    MD_LOCK(&eng->lock);
     memset(eng->replay_ring, 0, sizeof(eng->replay_ring));
     eng->replay_min_seq = 0;
     eng->replay_max_seq = 0;
     eng->replay_total_recorded = 0;
+    MD_UNLOCK(&eng->lock);
 }
 
 // ---------------------------------------------------------------------------
@@ -1335,30 +1367,44 @@ EXPORT void fastpath_replay_record(
     double price, double size, double bid, double ask, double bid_size, double ask_size,
     uint8_t status, uint8_t is_crossed, double exchange_ts, double ingest_ts, double broadcast_ts, double engine_us
 ) {
+    MD_LOCK(&g_lifecycle_lock);
     fastpath_engine_replay_record(
         get_default_engine(), seq, symbol, source, event_type, price, size, bid, ask, bid_size, ask_size,
         status, is_crossed, exchange_ts, ingest_ts, broadcast_ts, engine_us);
+    MD_UNLOCK(&g_lifecycle_lock);
 }
 
 EXPORT int32_t fastpath_replay_slice(
     uint64_t from_seq, uint64_t to_seq, const char *symbol, FastReplayRecord *out_records, int32_t max_out
 ) {
-    return fastpath_engine_replay_slice(get_default_engine(), from_seq, to_seq, symbol, out_records, max_out);
+    MD_LOCK(&g_lifecycle_lock);
+    int32_t r = fastpath_engine_replay_slice(get_default_engine(), from_seq, to_seq, symbol, out_records, max_out);
+    MD_UNLOCK(&g_lifecycle_lock);
+    return r;
 }
 
 EXPORT int32_t fastpath_replay_binary_slice(
     uint64_t from_seq, uint64_t to_seq, const char *symbol, uint8_t *out_bytes, int32_t max_bytes
 ) {
-    return fastpath_engine_replay_binary_slice(get_default_engine(), from_seq, to_seq, symbol, out_bytes, max_bytes);
+    MD_LOCK(&g_lifecycle_lock);
+    int32_t r = fastpath_engine_replay_binary_slice(get_default_engine(), from_seq, to_seq, symbol, out_bytes, max_bytes);
+    MD_UNLOCK(&g_lifecycle_lock);
+    return r;
 }
 
 EXPORT void fastpath_replay_stats(
     uint64_t *out_min_seq, uint64_t *out_max_seq, uint64_t *out_total_recorded, int32_t *out_capacity
 ) {
+    MD_LOCK(&g_lifecycle_lock);
     fastpath_engine_replay_stats(get_default_engine(), out_min_seq, out_max_seq, out_total_recorded, out_capacity);
+    MD_UNLOCK(&g_lifecycle_lock);
 }
 
-EXPORT void fastpath_replay_clear(void) { fastpath_engine_replay_clear(get_default_engine()); }
+EXPORT void fastpath_replay_clear(void) {
+    MD_LOCK(&g_lifecycle_lock);
+    fastpath_engine_replay_clear(get_default_engine());
+    MD_UNLOCK(&g_lifecycle_lock);
+}
 
 // ---------------------------------------------------------------------------
 // Native Zero-Copy Shared Memory (SHM) Hot-Path Routines (Spec §18, Phase 1)
@@ -1513,6 +1559,158 @@ static inline int shm3_geometry_ok(const uint8_t *buf, size_t len, uint32_t slot
     return 1;
 }
 
+typedef struct {
+    const char *canonical;
+    size_t canon_len;
+    const char wire[8];
+} Shm3SourceMapEntry;
+
+static const Shm3SourceMapEntry SHM3_SOURCE_MAP[] = {
+    {"DATABENTO", 9u, "@MDRP001"},
+    {"COINBASE_PRO", 12u, "@MDRP002"},
+    {"NASDAQ_ITCH", 11u, "@MDRP003"},
+    {"NASDAQ_ITCH50", 13u, "@MDRP004"},
+    {"NYMEX_FUTURES", 13u, "@MDRP005"},
+    {"OPRA_CHICAGO", 12u, "@MDRP006"},
+    {"FEED_ROTATING", 13u, "@MDRP007"},
+    {"PRIMARY_FEED", 12u, "@MDRP008"},
+    {"STANDBY_FEED", 12u, "@MDRP009"},
+    {"DATABENTO-GLBX", 14u, "@MDRP010"},
+    {"EXCHANGE_A", 10u, "@MDRP011"},
+    {"EXCHANGE_FEED", 13u, "@MDRP012"},
+    {"EXCHANGE_SOAK", 13u, "@MDRP013"},
+    {"FEED_ADVERSARIAL", 16u, "@MDRP014"},
+    {"FEED_BID_ONLY", 13u, "@MDRP015"},
+    {"FEED_BURST", 10u, "@MDRP016"},
+    {"FEED_CHAOS", 10u, "@MDRP017"},
+    {"FEED_EXCHANGE", 13u, "@MDRP018"},
+    {"FEED_HMAC", 9u, "@MDRP019"},
+    {"FEED_LEADER", 11u, "@MDRP020"},
+    {"FEED_SHARED", 11u, "@MDRP021"},
+    {"FEED_TEST", 9u, "@MDRP022"},
+    {"AUDIT_FEED", 10u, "@MDRP023"},
+    {"BURST_FEED", 10u, "@MDRP024"},
+    {"CLEAN_FEED", 10u, "@MDRP025"},
+    {"FAULT_FEED", 10u, "@MDRP026"},
+    {"LIVE_FEED", 9u, "@MDRP027"},
+    {"MALFORMED_FEED", 14u, "@MDRP028"},
+    {"METAMORPHIC_FEED", 16u, "@MDRP029"},
+    {"SECURE_FEED", 11u, "@MDRP030"},
+    {"SLOW_FEED", 9u, "@MDRP031"},
+    {"TEST_FEED", 9u, "@MDRP032"},
+    {"TEST_EXCHANGE", 13u, "@MDRP033"},
+    {"TEST_EXCH", 9u, "@MDRP034"},
+    {"TEST_VENUE", 10u, "@MDRP035"},
+    {"HOOK_VENUE", 10u, "@MDRP036"},
+    {"UNKNOWN_EXCHANGE", 16u, "@MDRP037"},
+    {"SIMULATOR", 9u, "@MDRP038"},
+    {"REPLAY_SIM", 10u, "@MDRP039"},
+    {"LOCAL_DAEMON", 12u, "@MDRP040"},
+    {"GATEWAY_RECV", 12u, "@MDRP041"},
+    {"POLYGON-AGG", 11u, "@MDRP042"},
+    {"POLYGON-FINRA_TRF", 17u, "@MDRP043"},
+    {"POLYGON-NASDAQ", 14u, "@MDRP044"},
+    {"POLYGON_EQUITIES", 16u, "@MDRP045"},
+    {"POLYGON_EXCHANGE_MAP", 20u, "@MDRP046"},
+    {"CLOCK_REPRO", 11u, "@MDRP047"},
+    {"CRASH_REPRO", 11u, "@MDRP048"},
+    {"CRASH_TEST", 10u, "@MDRP049"},
+    {"POISON_REPRO", 12u, "@MDRP050"},
+    {"NON_DICT_REPRO", 14u, "@MDRP051"},
+    {"SHM_FEED_1", 10u, "@MDRP052"},
+    {"PUBLISHER_MAP", 13u, "@MDRP053"},
+    {"HOST_SYS_CLOCK", 14u, "@MDRP054"},
+    {"MDRAP_PROVENANCE_RETRY", 22u, "@MDRP055"},
+    {"SECURITY_REJECT", 15u, "@MDRP056"},
+    {"ALLOWED_VENUES", 14u, "@MDRP057"},
+    {"EQUITIES (SIM)", 14u, "@MDRP058"},
+    {"CRYPTO (SIM)", 12u, "@MDRP059"},
+    {"DIFF_TEST", 9u, "@MDRP060"},
+    {"POST_TEST", 9u, "@MDRP061"},
+};
+#define SHM3_SOURCE_MAP_LEN (sizeof(SHM3_SOURCE_MAP) / sizeof(SHM3_SOURCE_MAP[0]))
+
+static int shm3_valid_utf8_len(const char *s, size_t max_bytes, size_t *out_len) {
+    if (!s || s[0] == '\0') {
+        *out_len = 0u;
+        return 1;
+    }
+    const unsigned char *p = (const unsigned char *)s;
+    size_t i = 0u;
+    while (p[i] != 0u) {
+        if (i >= max_bytes) return 0;
+        unsigned char c = p[i];
+        if (c < 0x80u) {
+            i += 1u;
+        } else if ((c & 0xE0u) == 0xC0u) {
+            if (c < 0xC2u || i + 1u >= max_bytes || p[i + 1u] == 0u) return 0;
+            unsigned char c1 = p[i + 1u];
+            if ((c1 & 0xC0u) != 0x80u) return 0;
+            i += 2u;
+        } else if ((c & 0xF0u) == 0xE0u) {
+            if (i + 2u >= max_bytes || p[i + 1u] == 0u || p[i + 2u] == 0u) return 0;
+            unsigned char c1 = p[i + 1u], c2 = p[i + 2u];
+            if ((c1 & 0xC0u) != 0x80u || (c2 & 0xC0u) != 0x80u) return 0;
+            if (c == 0xE0u && c1 < 0xA0u) return 0; /* overlong */
+            if (c == 0xEDu && c1 >= 0xA0u) return 0; /* surrogate */
+            i += 3u;
+        } else if ((c & 0xF8u) == 0xF0u) {
+            if (c > 0xF4u || i + 3u >= max_bytes || p[i + 1u] == 0u || p[i + 2u] == 0u || p[i + 3u] == 0u) return 0;
+            unsigned char c1 = p[i + 1u], c2 = p[i + 2u], c3 = p[i + 3u];
+            if ((c1 & 0xC0u) != 0x80u || (c2 & 0xC0u) != 0x80u || (c3 & 0xC0u) != 0x80u) return 0;
+            if (c == 0xF0u && c1 < 0x90u) return 0; /* overlong */
+            if (c == 0xF4u && c1 > 0x8Fu) return 0; /* > U+10FFFF */
+            i += 4u;
+        } else {
+            return 0;
+        }
+        if (i > max_bytes) return 0;
+    }
+    *out_len = i;
+    return 1;
+}
+
+static int shm3_encode_source(const char *src, char out_wire[8]) {
+    memset(out_wire, 0, 8u);
+    if (!src || src[0] == '\0') return 1;
+
+    size_t len = 0u;
+    const unsigned char *p = (const unsigned char *)src;
+    while (p[len] != 0u) {
+        if (p[len] >= 0x80u) return -3; /* non-ASCII rejected */
+        if (len >= 64u) return -3;
+        len++;
+    }
+    if (len >= 5u && memcmp(src, "@MDRP", 5u) == 0) {
+        return -3; /* reserved wire prefix rejected to prevent spoofing */
+    }
+    for (size_t i = 0u; i < SHM3_SOURCE_MAP_LEN; ++i) {
+        if (len == SHM3_SOURCE_MAP[i].canon_len &&
+            memcmp(src, SHM3_SOURCE_MAP[i].canonical, len) == 0) {
+            memcpy(out_wire, SHM3_SOURCE_MAP[i].wire, 8u);
+            return 1;
+        }
+    }
+    if (len > 8u) return -3; /* unregistered >8-byte source rejected */
+    memcpy(out_wire, src, len);
+    return 1;
+}
+
+static const char *shm3_decode_source(const char wire[8], size_t *out_len) {
+    size_t n = 0u;
+    while (n < 8u && wire[n] != '\0') ++n;
+    if (n == 8u && memcmp(wire, "@MDRP", 5u) == 0) {
+        for (size_t i = 0u; i < SHM3_SOURCE_MAP_LEN; ++i) {
+            if (memcmp(wire, SHM3_SOURCE_MAP[i].wire, 8u) == 0) {
+                *out_len = SHM3_SOURCE_MAP[i].canon_len;
+                return SHM3_SOURCE_MAP[i].canonical;
+            }
+        }
+    }
+    *out_len = n;
+    return wire;
+}
+
 EXPORT int32_t fastpath_shm_init_v3(uint8_t *buf, size_t len, uint32_t slot_count, uint64_t epoch) {
     if (!shm3_geometry_ok(buf, len, slot_count)) return 0;
     memset(buf, 0, (size_t)SHM3_HDR_SIZE + (size_t)slot_count * SHM3_SLOT_SIZE);
@@ -1535,6 +1733,12 @@ EXPORT int32_t fastpath_shm_write_tick_v3(
     double exchange_ts, double ingest_ts, double broadcast_ts, float engine_us
 ) {
     if (!shm3_geometry_ok(buf, len, slot_count)) return 0;
+
+    size_t sym_len = 0u;
+    if (symbol && !shm3_valid_utf8_len(symbol, 16u, &sym_len)) return -4;
+    char wire_src[8];
+    if (shm3_encode_source(source, wire_src) != 1) return -3;
+
     const uint64_t head = MD_LOAD_RLX_U64(buf + SHM3_OFF_HEAD);      /* single producer: we own head */
     if (seq != head) return -2;                                      /* must publish contiguous sequence numbers */
 
@@ -1547,8 +1751,8 @@ EXPORT int32_t fastpath_shm_write_tick_v3(
     tmp.exchange_ts = exchange_ts; tmp.ingest_ts = ingest_ts; tmp.broadcast_ts = broadcast_ts;
     tmp.engine_us = engine_us;
     tmp.price = price; tmp.size = size; tmp.bid = bid; tmp.ask = ask; tmp.bid_sz = bid_sz; tmp.ask_sz = ask_sz;
-    if (symbol) { size_t n = md_strnlen(symbol, 64); if (n > 16u) tmp.trunc |= 1u; memcpy(tmp.symbol, symbol, n > 16u ? 16u : n); }
-    if (source) { size_t n = md_strnlen(source, 64); if (n > 8u)  tmp.trunc |= 2u; memcpy(tmp.source, source, n > 8u ? 8u : n); }
+    if (sym_len > 0u) memcpy(tmp.symbol, symbol, sym_len);
+    memcpy(tmp.source, wire_src, 8u);
 
     uint8_t *slot = buf + SHM3_HDR_SIZE + (size_t)(seq & (slot_count - 1u)) * SHM3_SLOT_SIZE;
     uint64_t src[16];
@@ -1757,6 +1961,12 @@ static int32_t sbe_stream_impl(
 
         // 4. Zero-Copy Shared Memory Write
         if (shm_buffer && shm_slot_count > 0 && status != STATUS_INVALID) {
+            char safe_sym[17];
+            char safe_src[17];
+            memcpy(safe_sym, p->symbol, 16);
+            safe_sym[16] = '\0';
+            memcpy(safe_src, p->source, 16);
+            safe_src[16] = '\0';
             if (memcmp(shm_buffer, "MDRP", 4) == 0) {
                 uint8_t present = 0;
                 if (!isnan(p->price)) present |= SHM3_PRESENT_PRICE;
@@ -1768,7 +1978,7 @@ static int32_t sbe_stream_impl(
                 size_t total_buf_len = 128u + (size_t)shm_slot_count * 128u;
                 fastpath_shm_write_tick_v3(
                     shm_buffer, total_buf_len, shm_slot_count, p->seq,
-                    p->symbol, p->source,
+                    safe_sym, safe_src,
                     p->price, p->size, p->bid, p->ask, p->bid_size, p->ask_size,
                     (uint8_t)(status + 1), p->is_crossed, present,
                     p->exchange_ts, p->ingest_ts, p->broadcast_ts, p->engine_us
@@ -1778,8 +1988,8 @@ static int32_t sbe_stream_impl(
                     shm_buffer,
                     shm_slot_count,
                     p->seq,
-                    p->symbol,
-                    p->source,
+                    safe_sym,
+                    safe_src,
                     p->price,
                     p->size,
                     p->bid,
@@ -1803,11 +2013,16 @@ static int32_t sbe_stream_impl(
 
 EXPORT int32_t fastpath_process_sbe_stream(const uint8_t *sbe_buffer, int32_t count, FastResult *out_results,
                                            uint8_t *shm_buffer, uint32_t shm_slot_count) {
+    MD_LOCK(&g_lifecycle_lock);
     FastEngine *e = get_default_engine();
-    if (!e) return 0;
+    if (!e) {
+        MD_UNLOCK(&g_lifecycle_lock);
+        return 0;
+    }
     MD_LOCK(&e->lock);
     int32_t r = sbe_stream_impl(sbe_buffer, count, out_results, shm_buffer, shm_slot_count);
     MD_UNLOCK(&e->lock);
+    MD_UNLOCK(&g_lifecycle_lock);
     return r;
 }
 /* Bounds-checked variants: the caller states how big its buffers really are. */

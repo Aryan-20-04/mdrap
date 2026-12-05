@@ -67,4 +67,4 @@ jobs:
             export LD_PRELOAD="$LIB_TSAN"
             export TSAN_OPTIONS="suppress_equal_stacks=1"
           fi
-          python -m pytest tests/test_fastpath.py tests/test_shm.py -v -q --timeout=60
+          python -m pytest tests/test_fastpath.py tests/test_shm.py tests/test_platform_hardening.py tests/test_phase9_native_memory_safety.py tests/test_shm_fuzz.py tests/test_native_lifecycle_concurrency.py -v -q --timeout=60

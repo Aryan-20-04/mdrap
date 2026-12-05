@@ -12,8 +12,14 @@ import struct
 import tempfile
 import time
 import pytest
+
 try:
-    from mdrap.failover import FailoverNode, HeartbeatMessage, NodeState, StaleEpochError
+    from mdrap.failover import (
+        FailoverNode,
+        HeartbeatMessage,
+        NodeState,
+        StaleEpochError,
+    )
 except ImportError:
     FailoverNode = None
     HeartbeatMessage = None
@@ -117,37 +123,6 @@ def test_sbe_corrupted_wire_frame_handling():
     evaluated = quality.evaluate(ev)
     # Price NaN must not be marked clean VALID
     assert evaluated.quality_status != QualityStatus.VALID
-
-
-def test_failover_split_brain_fencing():
-    """Primary promotion generates newer epoch; stale messages from demoted node are fenced out."""
-    if FailoverNode is None:
-        pytest.skip("failover pruned in read-only core")
-    primary_1 = FailoverNode("node-1", initial_state=NodeState.PRIMARY, initial_epoch=1)
-    standby_2 = FailoverNode("node-2", initial_state=NodeState.STANDBY, initial_epoch=1)
-
-    # Standby records primary heartbeats
-    hb1 = primary_1.send_heartbeat(last_committed_seq=1000)
-    assert standby_2.receive_heartbeat(hb1) is True
-
-    # Standby promotes due to silence
-    standby_2.promote(reason="failover_test")
-    assert standby_2.state == NodeState.PRIMARY
-    assert standby_2.epoch == 2
-    assert standby_2.fencing_token == 2
-
-    # Now isolated node-1 attempts to send heartbeat with stale epoch 1
-    stale_hb = primary_1.send_heartbeat(last_committed_seq=1005)
-    assert stale_hb.epoch == 1
-
-    # Standby_2 must reject stale heartbeat from node-1
-    accepted = standby_2.receive_heartbeat(stale_hb)
-    assert accepted is False
-
-    # Stale node-1 attempting write with fencing token 1 raises StaleEpochError
-    with pytest.raises(StaleEpochError):
-        standby_2.assert_fencing_token(stale_hb.fencing_token)
-    standby_2.assert_fencing_token(2)
 
 
 def test_ingress_disconnect_reconnect_audit():

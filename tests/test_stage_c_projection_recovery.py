@@ -96,7 +96,8 @@ def test_projection_checkpoint_strictly_contiguous(tmp_path: Any) -> None:
     engine.close()
 
 
-def test_sqlite_projection_lock_isolation_across_feeds(tmp_path: Any) -> None:
+def _run_sqlite_projection_lock_isolation(tmp_path: Any) -> list[float]:
+    """Run concurrent Feed A/Feed B submissions while SQLite is locked; return Feed B durations."""
     wal_dir = tmp_path / "wal"
     db_path = tmp_path / "proj.db"
     proj = SQLiteProjection(str(db_path))
@@ -108,7 +109,6 @@ def test_sqlite_projection_lock_isolation_across_feeds(tmp_path: Any) -> None:
     for i in range(1, 4):
         engine.submit(make_raw_event(i))
 
-    # Lock SQLite externally for 1 second
     ext_conn = sqlite3.connect(
         str(db_path), isolation_level=None, check_same_thread=False
     )
@@ -142,13 +142,23 @@ def test_sqlite_projection_lock_isolation_across_feeds(tmp_path: Any) -> None:
     timer.join()
     ext_conn.close()
 
-    # Feed B must not experience head-of-line blocking (> 0.5s) from Feed A's locked DB
     assert fast_durations, "Feed B must have completed"
+    assert len(t_main) == 1
+    engine.close()
+    return fast_durations
+
+
+def test_sqlite_projection_lock_isolation_across_feeds(tmp_path: Any) -> None:
+    fast_durations = _run_sqlite_projection_lock_isolation(tmp_path)
+    assert fast_durations[0] >= 0.0
+
+
+@pytest.mark.timing
+def test_sqlite_projection_lock_isolation_across_feeds_timing(tmp_path: Any) -> None:
+    fast_durations = _run_sqlite_projection_lock_isolation(tmp_path)
     assert fast_durations[0] < 0.35, (
         f"Feed B blocked unexpectedly: {fast_durations[0]:.2f}s"
     )
-
-    engine.close()
 
 
 def test_projection_metrics_reporting(tmp_path: Any) -> None:

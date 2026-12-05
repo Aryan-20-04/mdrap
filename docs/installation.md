@@ -4,12 +4,9 @@ This document details the installation options, build requirements, optional dep
 
 ---
 
-## 1. The Packaging Reality
+## 1. Installing MDRAP
 
-> [!IMPORTANT]
-> **MDRAP is NOT currently published to the public PyPI repository.**
-> Attempting to run `pip install mdrap` from PyPI will either fail or install an unrelated package. 
-> MDRAP must be installed directly from a Git source checkout, an internal private artifact repository, or locally built wheel distributions.
+`mdrap` distributes prebuilt native platform wheels for **Linux**, **Windows**, and **macOS** across Python **3.10–3.13** (`pip install mdrap` or via repository releases/source build). No local C compiler is required when installing a prebuilt platform wheel; source installs automatically fall back cleanly to pure Python with a clear warning if no compiler is available.
 
 Python **3.10** or higher is required (tested up to Python 3.13).
 
@@ -21,7 +18,7 @@ To install MDRAP from a local git repository:
 
 ```bash
 # Clone the repository
-git clone https://github.com/mdrap-org/mdrap.git
+git clone https://github.com/Aryan-20-04/mdrap.git
 cd mdrap
 
 # Create and activate a virtual environment
@@ -39,38 +36,31 @@ MDRAP core follows a **zero-mandatory-dependency** philosophy. The core normaliz
 | Extra | Dependencies Installed | Purpose |
 | --- | --- | --- |
 | `pip install -e .` | None (stdlib only) | Core normalization, validation, WAL storage, and baseline CLI. |
-| `pip install -e .[api]` | `fastapi`, `uvicorn`, `anyio` | Production REST API and WebSocket streaming server (`mdrap serve`). |
-| `pip install -e .[ui]` | `rich` | Rich terminal UI formatting, colorized tables, and interactive desk navigator. |
-| `pip install -e .[all]` | `fastapi`, `uvicorn`, `anyio`, `rich` | Complete platform features for development and production operations. |
-| `pip install -e .[dev]` | `pytest`, `pytest-asyncio`, `pytest-cov`, `ruff`, `mypy` | Test runner, linters, and type checkers. |
+| `pip install -e .[api]` | `fastapi`, `uvicorn`, `httpx` | Production REST API and WebSocket streaming server (`mdrap serve`). |
+| `pip install -e .[ui]` | `rich` | Rich terminal UI formatting and dashboards. |
+| `pip install -e .[config]` | `pyyaml` | YAML configuration loading (`[yaml]` alias also supported). |
+| `pip install -e .[feeds]` | `websockets` | Live public exchange WebSocket connectors. |
+| `pip install -e .[all]` | `rich`, `websockets`, `fastapi`, `uvicorn`, `httpx`, `pyyaml` | Complete runtime features for development and production operations. |
+| `pip install -e .[dev]` | `pytest`, `pytest-timeout`, `pytest-asyncio`, `pytest-cov`, `ruff`, `build`, `setuptools`, `wheel` | Test runner, linters, type checks, and wheel builders (`[audit]` adds `pip-audit`). |
 
 ---
 
-## 3. Companion Packages
+## 3. Companion Packages & Sidecar Observer
 
-Specialized financial microstructure analytics, options pricing, algorithmic execution, and maritime intelligence are segregated into modular companion packages located in `packages/`:
+Standalone companion packages reside under `packages/` (`mdrap-analytics`, `mdrap-audit`, `mdrap-enterprise`, `mdrap-options`, `mdrap-strategies`, `mdrap-contrib-vessel`) and remain decoupled from `mdrap` (`mdrap` never imports companion modules).
+
+For real-time multi-venue feed monitoring, install the standalone read-only Observer sidecar in `external_sidecar/mdrap_observer/` (see [MDRAP Observer README](../external_sidecar/mdrap_observer/README.md)):
 
 ```bash
-# Options pricing, binomial trees, implied volatility solver, and Greeks
-python -m pip install -e packages/mdrap-options
-
-# Transaction Cost Analysis (TCA), Implementation Shortfall, and broker scorecards
-python -m pip install -e packages/mdrap-analytics
-
-# Algorithmic execution strategies, Avellaneda-Stoikov market-making, and risk guards
-python -m pip install -e packages/mdrap-strategies
-
-# AIS vessel tracking, haversine geospatial calculations, and maritime chokepoints
-python -m pip install -e packages/mdrap-contrib-vessel
+cd external_sidecar/mdrap_observer
+pip install -e .
 ```
-
-All companion packages can be imported directly (e.g. `import mdrap_options`) or accessed through backward-compatible shims in `mdrap.*` (e.g. `from mdrap.options import OptionsChain`).
 
 ---
 
 ## 4. Native C Hot-Path Kernel Build
 
-MDRAP includes an optional high-performance C kernel (`src/fastpath.c`, `src/mdrap_core.c`) providing:
+MDRAP includes an optional high-performance C kernel (`src/mdrap/fastpath.c`, `src/mdrap/mdrap_core.c`) providing:
 - SIMD AVX2-accelerated SBE message decoding.
 - Lock-free SPSC shared memory ring buffer with 64-byte cacheline alignment.
 - Zero-copy microsecond event normalization and ring buffer publishing.
@@ -93,7 +83,7 @@ Native compilation is strictly optional. If a C compiler is unavailable or if na
 export MDRAP_DISABLE_FASTPATH="1"  # PowerShell: $env:MDRAP_DISABLE_FASTPATH="1"
 ```
 
-MDRAP automatically switches to the pure Python implementation with **100% numerical and behavioral parity**. All 24 quality checks, deduplication logic, and validation outcomes produce identical results regardless of whether native acceleration is enabled.
+MDRAP automatically switches to the pure Python implementation with **100% numerical and behavioral parity**. All 15 quality checks, deduplication logic, and validation outcomes produce identical results regardless of whether native acceleration is enabled.
 
 ---
 
@@ -142,3 +132,15 @@ Check container health status:
 ```bash
 curl -f http://127.0.0.1:8000/v1/health
 ```
+
+### Container & Self-Hosted Environment Variables
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `MDRAP_HOST` | `127.0.0.1` | Host IP for API binding (`0.0.0.0` in Docker). |
+| `MDRAP_PORT` | `8000` | Port for REST & WebSocket service. |
+| `MDRAP_DB_PATH` | `data/mdrap.db` | Path to persistent SQLite database file. |
+| `MDRAP_API_KEY_SALT` | *(required outside demo)* | Cryptographic salt (`>= 16` chars) for salted API key hashing. |
+| `MDRAP_INITIAL_ADMIN_KEY` | *(optional)* | Bootstrap ADMIN API token on first boot. |
+| `MDRAP_CORS_ORIGINS` | `""` | Allowed CORS origins (comma-separated). |
+| `DOMAIN` | *(optional)* | Hostname for Caddy TLS reverse proxy (`docker compose --profile tls up -d`). |

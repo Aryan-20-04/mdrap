@@ -1,0 +1,100 @@
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 1, "price": 64205.0, "quantity": 1.5, "exchange_ts": 1700000000.05, "receive_ts": 1700000000.0509999}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 1, "price": 3183.0, "quantity": 1.5, "exchange_ts": 1700000000.1, "receive_ts": 1700000000.1009998}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 1, "price": 214.65, "quantity": 1.5, "exchange_ts": 1700000000.15, "receive_ts": 1700000000.151}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 2, "price": 64220.0, "quantity": 1.5, "exchange_ts": 1700000000.2, "receive_ts": 1700000000.201}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "QUOTE", "sequence": 2, "bid": 3187.0, "ask": 3188.0, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000000.25, "receive_ts": 1700000000.251}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 2, "price": 214.8, "quantity": 1.5, "exchange_ts": 1700000000.3, "receive_ts": 1700000000.3009999}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 3, "price": 64235.0, "quantity": 1.5, "exchange_ts": 1700000000.35, "receive_ts": 1700000000.3509998}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 3, "price": 3192.0, "quantity": 1.5, "exchange_ts": 1700000000.4, "receive_ts": 1700000000.401}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 3, "price": 214.95, "quantity": 1.5, "exchange_ts": 1700000000.45, "receive_ts": 1700000000.451}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "QUOTE", "sequence": 4, "bid": 64249.5, "ask": 64250.5, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000000.5, "receive_ts": 1700000000.501}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 4, "price": 3196.5, "quantity": 1.5, "exchange_ts": 1700000000.55, "receive_ts": 1700000000.5509999}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 4, "price": 214.55, "quantity": 1.5, "exchange_ts": 1700000000.6, "receive_ts": 1700000000.6009998}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 5, "price": 64265.0, "quantity": 1.5, "exchange_ts": 1700000000.65, "receive_ts": 1700000000.651}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 5, "price": 3181.5, "quantity": 1.5, "exchange_ts": 1700000000.7, "receive_ts": 1700000000.701}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "QUOTE", "sequence": 5, "bid": 214.2, "ask": 215.2, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000000.75, "receive_ts": 1700000000.751}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 6, "price": 64280.0, "quantity": 1.5, "exchange_ts": 1700000000.8, "receive_ts": 1700000000.8009999}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 6, "price": 3186.0, "quantity": 1.5, "exchange_ts": 1700000000.85, "receive_ts": 1700000000.8509998}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 6, "price": 214.85, "quantity": 1.5, "exchange_ts": 1700000000.9, "receive_ts": 1700000000.901}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 7, "price": 64210.0, "quantity": 1.5, "exchange_ts": 1700000000.95, "receive_ts": 1700000000.951}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "QUOTE", "sequence": 7, "bid": 3190.0, "ask": 3191.0, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000001.0, "receive_ts": 1700000001.001}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 7, "price": 215.0, "quantity": 1.5, "exchange_ts": 1700000001.05, "receive_ts": 1700000001.0509999}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 8, "price": 64225.0, "quantity": 1.5, "exchange_ts": 1700000001.1, "receive_ts": 1700000001.1009998}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 8, "price": 3195.0, "quantity": 1.5, "exchange_ts": 1700000001.15, "receive_ts": 1700000001.151}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 8, "price": 214.6, "quantity": 1.5, "exchange_ts": 1700000001.2, "receive_ts": 1700000001.201}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "QUOTE", "sequence": 9, "bid": 64239.5, "ask": 64240.5, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000001.25, "receive_ts": 1700000001.251}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 9, "price": 3180.0, "quantity": 1.5, "exchange_ts": 1700000001.3, "receive_ts": 1700000001.3009999}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 9, "price": 214.75, "quantity": 1.5, "exchange_ts": 1700000001.35, "receive_ts": 1700000001.3509998}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 10, "price": 64255.0, "quantity": 1.5, "exchange_ts": 1700000001.4, "receive_ts": 1700000001.401}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 10, "price": 3184.5, "quantity": 1.5, "exchange_ts": 1700000001.45, "receive_ts": 1700000001.451}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "QUOTE", "sequence": 10, "bid": 214.4, "ask": 215.4, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000001.5, "receive_ts": 1700000001.501}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 11, "price": 64270.0, "quantity": 1.5, "exchange_ts": 1700000001.55, "receive_ts": 1700000001.5509999}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 11, "price": 3189.0, "quantity": 1.5, "exchange_ts": 1700000001.6, "receive_ts": 1700000001.6009998}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 11, "price": 214.5, "quantity": 1.5, "exchange_ts": 1700000001.65, "receive_ts": 1700000001.651}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 12, "price": 64200.0, "quantity": 1.5, "exchange_ts": 1700000001.7, "receive_ts": 1700000001.701}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "QUOTE", "sequence": 12, "bid": 3193.0, "ask": 3194.0, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000001.75, "receive_ts": 1700000001.751}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 12, "price": 214.65, "quantity": 1.5, "exchange_ts": 1700000001.8, "receive_ts": 1700000001.8009999}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 13, "price": 64215.0, "quantity": 1.5, "exchange_ts": 1700000001.85, "receive_ts": 1700000001.8509998}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 13, "price": 3198.0, "quantity": 1.5, "exchange_ts": 1700000001.9, "receive_ts": 1700000001.901}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 13, "price": 214.8, "quantity": 1.5, "exchange_ts": 1700000001.95, "receive_ts": 1700000001.951}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "QUOTE", "sequence": 14, "bid": 64229.5, "ask": 64230.5, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000002.0, "receive_ts": 1700000002.001}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 14, "price": 3183.0, "quantity": 1.5, "exchange_ts": 1700000002.05, "receive_ts": 1700000002.0509999}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 14, "price": 214.95, "quantity": 1.5, "exchange_ts": 1700000002.1, "receive_ts": 1700000002.1009998}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 16, "price": 64245.0, "quantity": 1.5, "exchange_ts": 1700000002.15, "receive_ts": 1700000002.151}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 15, "price": 3187.5, "quantity": 1.5, "exchange_ts": 1700000002.2, "receive_ts": 1700000002.201}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "QUOTE", "sequence": 15, "bid": 214.05, "ask": 215.05, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000002.25, "receive_ts": 1700000002.251}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 17, "price": 64260.0, "quantity": 1.5, "exchange_ts": 1700000002.3, "receive_ts": 1700000002.3009999}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 16, "price": 3192.0, "quantity": 1.5, "exchange_ts": 1700000002.35, "receive_ts": 1700000002.3509998}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 16, "price": 214.7, "quantity": 1.5, "exchange_ts": 1700000002.4, "receive_ts": 1700000002.401}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 18, "price": 64275.0, "quantity": 1.5, "exchange_ts": 1700000002.45, "receive_ts": 1700000002.451}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "QUOTE", "sequence": 17, "bid": 3196.0, "ask": 3197.0, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000002.5, "receive_ts": 1700000002.501}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 17, "price": 214.85, "quantity": 1.5, "exchange_ts": 1700000002.55, "receive_ts": 1700000002.5509999}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 19, "price": 64205.0, "quantity": 1.5, "exchange_ts": 1700000002.6, "receive_ts": 1700000002.6009998}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 18, "price": 3181.5, "quantity": 1.5, "exchange_ts": 1700000002.65, "receive_ts": 1700000002.651}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 18, "price": 215.0, "quantity": 1.5, "exchange_ts": 1700000002.7, "receive_ts": 1700000002.701}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "QUOTE", "sequence": 20, "bid": 64219.5, "ask": 64220.5, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000002.75, "receive_ts": 1700000002.751}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 19, "price": 3186.0, "quantity": 1.5, "exchange_ts": 1700000002.8, "receive_ts": 1700000002.8009999}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 19, "price": 214.6, "quantity": 1.5, "exchange_ts": 1700000002.85, "receive_ts": 1700000002.8509998}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 21, "price": 64235.0, "quantity": 1.5, "exchange_ts": 1700000002.9, "receive_ts": 1700000002.901}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 20, "price": 3190.5, "quantity": 1.5, "exchange_ts": 1700000002.95, "receive_ts": 1700000002.951}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "QUOTE", "sequence": 20, "bid": 214.25, "ask": 215.25, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000003.0, "receive_ts": 1700000003.001}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 22, "price": 64250.0, "quantity": 1.5, "exchange_ts": 1700000003.05, "receive_ts": 1700000003.0509999}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 21, "price": 3195.0, "quantity": 1.5, "exchange_ts": 1700000003.1, "receive_ts": 1700000003.1009998}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 21, "price": 214.9, "quantity": 1.5, "exchange_ts": 1700000003.15, "receive_ts": 1700000003.151}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 23, "price": 64265.0, "quantity": 1.5, "exchange_ts": 1700000003.2, "receive_ts": 1700000003.201}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "QUOTE", "sequence": 22, "bid": 3179.5, "ask": 3180.5, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000003.25, "receive_ts": 1700000003.251}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 22, "price": 214.5, "quantity": 1.5, "exchange_ts": 1700000003.3, "receive_ts": 1700000003.3009999}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 24, "price": 64280.0, "quantity": 1.5, "exchange_ts": 1700000003.35, "receive_ts": 1700000003.3509998}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 23, "price": 3184.5, "quantity": 1.5, "exchange_ts": 1700000003.4, "receive_ts": 1700000003.401}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 23, "price": 214.65, "quantity": 1.5, "exchange_ts": 1700000003.45, "receive_ts": 1700000003.451}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "QUOTE", "sequence": 25, "bid": 64209.5, "ask": 64210.5, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000003.5, "receive_ts": 1700000003.501}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 24, "price": 3189.0, "quantity": 1.5, "exchange_ts": 1700000003.55, "receive_ts": 1700000003.5509999}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 24, "price": 214.8, "quantity": 1.5, "exchange_ts": 1700000003.6, "receive_ts": 1700000003.6009998}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 26, "price": 64225.0, "quantity": 1.5, "exchange_ts": 1700000003.65, "receive_ts": 1700000003.651}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 25, "price": 3193.5, "quantity": 1.5, "exchange_ts": 1700000003.7, "receive_ts": 1700000003.701}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "QUOTE", "sequence": 25, "bid": 64300.0, "ask": 64250.0, "bid_size": 1.2, "ask_size": 0.8, "exchange_ts": 1700000003.75, "receive_ts": 1700000003.751}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 27, "price": 64240.0, "quantity": 1.5, "exchange_ts": 1700000003.8, "receive_ts": 1700000003.8009999}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 26, "price": 3198.0, "quantity": 1.5, "exchange_ts": 1700000003.85, "receive_ts": 1700000003.8509998}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 26, "price": 214.55, "quantity": 1.5, "exchange_ts": 1700000003.9, "receive_ts": 1700000003.901}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 28, "price": 64255.0, "quantity": 1.5, "exchange_ts": 1700000003.95, "receive_ts": 1700000003.951}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "QUOTE", "sequence": 27, "bid": 3182.5, "ask": 3183.5, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000004.0, "receive_ts": 1700000004.001}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 27, "price": 214.7, "quantity": 1.5, "exchange_ts": 1700000004.05, "receive_ts": 1700000004.0509999}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 29, "price": 64270.0, "quantity": 1.5, "exchange_ts": 1700000004.1, "receive_ts": 1700000004.1009998}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 28, "price": 3187.5, "quantity": 1.5, "exchange_ts": 1700000004.15, "receive_ts": 1700000004.151}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 28, "price": 214.85, "quantity": 1.5, "exchange_ts": 1700000004.2, "receive_ts": 1700000004.201}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "QUOTE", "sequence": 30, "bid": 64199.5, "ask": 64200.5, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000004.25, "receive_ts": 1700000004.251}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 29, "price": 3192.0, "quantity": 1.5, "exchange_ts": 1700000004.3, "receive_ts": 1700000004.3009999}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 29, "price": 215.0, "quantity": 1.5, "exchange_ts": 1700000004.35, "receive_ts": 1700000004.3509998}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 31, "price": 64215.0, "quantity": 1.5, "exchange_ts": 1700000004.4, "receive_ts": 1700000004.401}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 30, "price": 3196.5, "quantity": 1.5, "exchange_ts": 1700000004.45, "receive_ts": 1700000004.451}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "QUOTE", "sequence": 30, "bid": 214.1, "ask": 215.1, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000004.5, "receive_ts": 1700000004.501}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 32, "price": 64230.0, "quantity": 1.5, "exchange_ts": 1700000004.55, "receive_ts": 1700000004.5509999}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 31, "price": 3181.5, "quantity": 1.5, "exchange_ts": 1700000004.6, "receive_ts": 1700000004.6009998}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 31, "price": 214.75, "quantity": 1.5, "exchange_ts": 1700000004.65, "receive_ts": 1700000004.651}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 33, "price": 64245.0, "quantity": 1.5, "exchange_ts": 1700000004.7, "receive_ts": 1700000004.701}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "QUOTE", "sequence": 32, "bid": 3185.5, "ask": 3186.5, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000004.75, "receive_ts": 1700000004.751}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 32, "price": 214.9, "quantity": 1.5, "exchange_ts": 1700000004.8, "receive_ts": 1700000004.8009999}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "TRADE", "sequence": 34, "price": 64260.0, "quantity": 1.5, "exchange_ts": 1700000004.85, "receive_ts": 1700000004.8509998}
+{"instrument": "ETH/USD", "source": "COINBASE", "event_type": "TRADE", "sequence": 33, "price": 3190.5, "quantity": 1.5, "exchange_ts": 1700000004.9, "receive_ts": 1700000004.901}
+{"instrument": "AAPL", "source": "NASDAQ", "event_type": "TRADE", "sequence": 33, "price": 214.5, "quantity": 1.5, "exchange_ts": 1700000004.95, "receive_ts": 1700000004.951}
+{"instrument": "BTC/USD", "source": "BINANCE", "event_type": "QUOTE", "sequence": 35, "bid": 64274.5, "ask": 64275.5, "bid_size": 2.0, "ask_size": 2.0, "exchange_ts": 1700000005.0, "receive_ts": 1700000005.001}

@@ -1044,7 +1044,7 @@ class MarketDataDaemon:
         if self.shm_writer:
             try:
                 self.shm_writer.write_tick(
-                    seq=seq,
+                    seq=None,
                     symbol=ev.instrument_id,
                     source=ev.source,
                     price=ev.price,
@@ -1069,10 +1069,9 @@ class MarketDataDaemon:
                     )
 
         if self.shm_writer and ladder:
-            seq_depth = self._next_seq()
             try:
                 self.shm_writer.write_depth(
-                    seq=seq_depth,
+                    seq=None,
                     symbol=ev.instrument_id,
                     best_bid=ladder.bids[0].price if ladder.bids else None,
                     best_ask=ladder.asks[0].price if ladder.asks else None,
