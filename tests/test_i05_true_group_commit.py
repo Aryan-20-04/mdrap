@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import concurrent.futures
-import os
 import tempfile
 import threading
-from unittest.mock import patch
 import pytest
 
 from mdrap.ingestlog import IngestLog, IngestLogPoisonedError
 from mdrap.models import RawEvent
+from tests.helpers.faults import intercept_fsync
 
 
 def test_true_group_commit_single_thread() -> None:
@@ -98,15 +97,14 @@ def test_true_group_commit_fsync_amortization() -> None:
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         log = IngestLog(tmp_dir, fsync_policy="true_group_commit")
-        real_fsync = os.fsync
         fsync_calls = 0
         fsync_lock = threading.Lock()
 
-        def counting_fsync(fd: int) -> None:
+        def counting_fsync(fd: int, real_sync) -> None:
             nonlocal fsync_calls
             with fsync_lock:
                 fsync_calls += 1
-            real_fsync(fd)
+            real_sync(fd)
 
         def worker(tid: int) -> None:
             for j in range(events_per_thread):
@@ -116,7 +114,7 @@ def test_true_group_commit_fsync_amortization() -> None:
                 )
                 log.append(ev)
 
-        with patch("os.fsync", side_effect=counting_fsync):
+        with intercept_fsync(counting_fsync):
             with concurrent.futures.ThreadPoolExecutor(max_workers=num_threads) as pool:
                 futures = [pool.submit(worker, t) for t in range(num_threads)]
                 concurrent.futures.wait(futures)
@@ -142,7 +140,7 @@ def test_true_group_commit_poison_propagation() -> None:
         assert off1 == 0
 
         # Simulate disk I/O failure on next fsync
-        def failing_fsync(fd: int) -> None:
+        def failing_fsync(fd: int, real_sync) -> None:
             raise OSError(5, "Input/output error on physical disk")
 
         ev2 = RawEvent(
@@ -150,7 +148,7 @@ def test_true_group_commit_poison_propagation() -> None:
             payload={"instrument": "BTC-USD", "sequence": 2, "price": 50001.0},
         )
 
-        with patch("os.fsync", side_effect=failing_fsync):
+        with intercept_fsync(failing_fsync):
             with pytest.raises(OSError, match="Input/output error"):
                 log.append(ev2)
 

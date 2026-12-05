@@ -3,9 +3,68 @@
 from __future__ import annotations
 
 import contextlib
+import importlib
 import os
 import sys
+import threading
+from typing import Callable
 from unittest import mock
+
+_FSYNC_FD_MODULES = (
+    "mdrap._durability",
+    "mdrap.archive",
+    "mdrap.engine",
+    "mdrap.facade",
+    "mdrap.ingestlog",
+    "mdrap.journal",
+    "mdrap.pipeline",
+    "mdrap.provenance",
+    "mdrap.storage_audit",
+)
+
+
+@contextlib.contextmanager
+def intercept_fsync(
+    handler: BaseException | Callable[[int, Callable[[int], None]], None],
+):
+    """Intercept platform durability syncs across os.fsync and fsync_fd (including macOS F_FULLFSYNC).
+
+    ``handler`` may be an exception instance raised on every sync, or a callable
+    ``(fd, real_sync) -> None`` receiving the file descriptor and unpatched sync helper.
+    """
+    from mdrap import _durability
+
+    modules = [importlib.import_module(name) for name in _FSYNC_FD_MODULES]
+    real_fsync = os.fsync
+    real_fsync_fd = _durability.fsync_fd
+    state = threading.local()
+
+    def _invoke(fd: int, real_sync: Callable[[int], None]) -> None:
+        if getattr(state, "active", False):
+            real_sync(fd)
+            return
+        state.active = True
+        try:
+            if isinstance(handler, BaseException):
+                raise handler
+            handler(fd, real_sync)
+        finally:
+            state.active = False
+
+    def _wrapped_fsync_fd(fd: int) -> None:
+        _invoke(fd, real_fsync_fd)
+
+    def _wrapped_os_fsync(fd: int) -> None:
+        _invoke(fd, real_fsync)
+
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(mock.patch("os.fsync", _wrapped_os_fsync))
+        for mod in modules:
+            if hasattr(mod, "fsync_fd"):
+                stack.enter_context(
+                    mock.patch.object(mod, "fsync_fd", _wrapped_fsync_fd)
+                )
+        yield
 
 
 @contextlib.contextmanager
@@ -19,15 +78,12 @@ def fail_commit_fsync(exc: Exception | None = None):
     if exc is None:
         exc = OSError(5, "EIO injected at batch commit boundary")
 
-    from mdrap import _durability
-
-    real_fsync = os.fsync
-    real_fsync_fd = _durability.fsync_fd
-
     skip = (
         "_caller_name",
         "hook",
-        "hook_fd",
+        "_invoke",
+        "_wrapped_fsync_fd",
+        "_wrapped_os_fsync",
         "_execute_mock_call",
         "_mock_call",
         "__call__",
@@ -41,18 +97,10 @@ def fail_commit_fsync(exc: Exception | None = None):
             frame = frame.f_back
         return frame.f_code.co_name if frame else ""
 
-    def hook(fd):
+    def hook(fd: int, real_sync: Callable[[int], None]) -> None:
         if _caller_name() == "append_batch":
             raise exc
-        return real_fsync(fd)
+        real_sync(fd)
 
-    def hook_fd(fd):
-        if _caller_name() == "append_batch":
-            raise exc
-        return real_fsync_fd(fd)
-
-    with (
-        mock.patch("os.fsync", side_effect=hook),
-        mock.patch.object(_durability, "fsync_fd", side_effect=hook_fd),
-    ):
+    with intercept_fsync(hook):
         yield

@@ -20,6 +20,7 @@ from mdrap.archive import RawArchive
 from mdrap.shm_drainer import SHMDrainWorker
 from mdrap.storage import Store
 from mdrap.models import RawEvent, CanonicalEvent, EventType, QualityStatus
+from tests.helpers.faults import intercept_fsync
 
 
 def test_stor_01_journal_partial_batch_reopen_no_overwrite():
@@ -164,12 +165,19 @@ def test_stor_03_fsync_durability_invocations():
         # 1. Test BinaryJournal fsync on flush
         jpath = os.path.join(tmpdir, "fsync_journal.dbn")
         journal = BinaryJournal(jpath, initial_records=128)
-        with patch("os.fsync") as mock_fsync:
+        journal_syncs = 0
+
+        def count_journal_sync(fd: int, real_sync) -> None:
+            nonlocal journal_syncs
+            journal_syncs += 1
+            real_sync(fd)
+
+        with intercept_fsync(count_journal_sync):
             journal.append_tick(
                 seq=1, symbol="NVDA", source="NASDAQ", price=120.0, size=10.0
             )
             journal.flush()
-            assert mock_fsync.called
+            assert journal_syncs >= 1
         journal.close()
 
         # 2. Test RawArchive fsync on flush
@@ -181,10 +189,17 @@ def test_stor_03_fsync_durability_invocations():
             payload={"p": 1},
             receive_timestamp=time.time(),
         )
-        with patch("os.fsync") as mock_fsync:
+        archive_syncs = 0
+
+        def count_archive_sync(fd: int, real_sync) -> None:
+            nonlocal archive_syncs
+            archive_syncs += 1
+            real_sync(fd)
+
+        with intercept_fsync(count_archive_sync):
             archive.write(raw)
             archive.flush()
-            assert mock_fsync.called
+            assert archive_syncs >= 1
         archive.close()
 
 
