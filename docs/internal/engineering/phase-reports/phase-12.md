@@ -19,7 +19,7 @@
 | Finding ID | Description / Area | Severity | Final Status | Verified Phase & Proof Test |
 |---|---|---|---|---|
 | **F-01** | Simulated Consensus Dual-Leader Split-Brain | P0 | **FIXED** | Phase 1 (`docs/product/scope-and-guarantees.md`) |
-| **F-02** | In-Process Timer Labeled as "Failover Benchmark" | P1 | **FIXED** | Phase 7 (`benchmarks/failover_benchmark.py`) |
+| **F-02** | In-Process Timer Labeled as "Failover Benchmark" | P1 | **FIXED** | Phase 7 (`benchmarks/failover_benchmark.py` (removed in `6bcb046`)) |
 | **F-03** | Mismatched Failover Percentiles vs Raw Samples | P1 | **FIXED** | Phase 7 (`test_phase7_benchmark_integrity.py`) |
 | **F-04** | WAL Batch Append Non-Atomic Across Rotations | P0 | **FIXED** | Phase 3 (`test_phase3_wal_atomicity.py`) |
 | **F-05** | Undefined `IngestLogPoisonedError` Raises `NameError` | P1 | **FIXED** | Phase 3 (`test_phase3_wal_atomicity.py`) |
