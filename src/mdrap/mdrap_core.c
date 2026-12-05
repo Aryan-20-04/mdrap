@@ -564,7 +564,7 @@ int main(int argc, char **argv) {
 #else
         MD_FENCE_RELEASE();
 #endif
-        slot->commit_seq = seq;
+        MD_STORE_REL_U64(&slot->commit_seq, seq);
 
         /* Publish head sequence to consumers immediately to prevent subscriber tail latency stalls */
         MD_STORE_REL_U64((uint8_t *)shm.base_ptr + 24, seq + 1);

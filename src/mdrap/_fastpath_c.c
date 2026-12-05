@@ -62,6 +62,7 @@ static void yield_during_engine_close(void) {
         __dmb(_ARM64_BARRIER_ISH);
         return v;
     }
+    #define SPSC_LOAD_RLX(p)       (*(volatile const uint64_t *)(p))
     #define SPSC_LOAD_ACQ(p)       md_spsc_load_acq((volatile const uint64_t *)(p))
     #define SPSC_STORE_REL(p, v)   do { __dmb(_ARM64_BARRIER_ISH); *(volatile uint64_t *)(p) = (uint64_t)(v); } while (0)
   #else
@@ -70,10 +71,12 @@ static void yield_during_engine_close(void) {
         _ReadWriteBarrier();
         return v;
     }
+    #define SPSC_LOAD_RLX(p)       (*(volatile const uint64_t *)(p))
     #define SPSC_LOAD_ACQ(p)       md_spsc_load_acq((volatile const uint64_t *)(p))
     #define SPSC_STORE_REL(p, v)   do { _ReadWriteBarrier(); *(volatile uint64_t *)(p) = (uint64_t)(v); } while (0)
   #endif
 #else
+  #define SPSC_LOAD_RLX(p)       __atomic_load_n((p), __ATOMIC_RELAXED)
   #define SPSC_LOAD_ACQ(p)       __atomic_load_n((p), __ATOMIC_ACQUIRE)
   #define SPSC_STORE_REL(p, v)   __atomic_store_n((p), (v), __ATOMIC_RELEASE)
 #endif
@@ -638,8 +641,8 @@ static void NativeSpscQueue_dealloc(NativeSpscQueueObject *self) {
     NativeRing *r = self->ring;
     if (r) {
         if (r->items) {
-            uint64_t tail = r->tail;
-            uint64_t head = r->head;
+            uint64_t tail = SPSC_LOAD_ACQ(&r->tail);
+            uint64_t head = SPSC_LOAD_ACQ(&r->head);
             while (tail != head) {
                 uint32_t idx = (uint32_t)(tail & r->mask);
                 Py_XDECREF(r->items[idx]);
@@ -716,7 +719,7 @@ static PyObject *NativeSpscQueue_offer(NativeSpscQueueObject *self, PyObject *it
         PyErr_SetString(PyExc_RuntimeError, "Queue not initialized");
         return NULL;
     }
-    uint64_t head = r->head;
+    uint64_t head = SPSC_LOAD_RLX(&r->head);
     uint64_t tail = r->cached_tail;
     if (head - tail >= r->capacity) {
         tail = SPSC_LOAD_ACQ(&r->tail);
@@ -737,7 +740,7 @@ static PyObject *NativeSpscQueue_poll(NativeSpscQueueObject *self, PyObject *Py_
         PyErr_SetString(PyExc_RuntimeError, "Queue not initialized");
         return NULL;
     }
-    uint64_t tail = r->tail;
+    uint64_t tail = SPSC_LOAD_RLX(&r->tail);
     uint64_t head = r->cached_head;
     if (tail == head) {
         head = SPSC_LOAD_ACQ(&r->head);

@@ -86,8 +86,8 @@ class TestFastpathSpscAtomics:
         def producer():
             for i in range(total_events):
                 while not q.offer(i):
-                    # Busy-spin on backpressure
-                    pass
+                    # Release GIL on backpressure so consumer thread can drain without switchinterval stall
+                    time.sleep(0)
 
         def consumer():
             received = 0
@@ -96,6 +96,9 @@ class TestFastpathSpscAtomics:
                 if item is not None:
                     consumer_results.append(item)
                     received += 1
+                else:
+                    # Release GIL when empty so producer thread can refill immediately
+                    time.sleep(0)
 
         t_prod = threading.Thread(target=producer)
         t_cons = threading.Thread(target=consumer)
