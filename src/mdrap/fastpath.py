@@ -1715,7 +1715,8 @@ class FastQualityEngine:
     ) -> bytearray:
         """
         Generate a contiguous array of 128-byte SBE frames directly in native C memory.
-        Speed: >80,000,000 frames/sec (zero Python bytecode overhead).
+        End-to-end Python call throughput (including per-call bytearray allocation):
+        ~11.9M-12.7M frames/sec on Windows 11 baseline.
         """
         buf = bytearray(count * 128)
         if _NATIVE_LIB and hasattr(_NATIVE_LIB, "fastpath_sbe_generate_stream"):
