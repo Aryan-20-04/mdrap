@@ -120,6 +120,13 @@ def _count_open_handles_or_fds() -> int:
     raise AssertionError(f"Unsupported OS descriptor inspection on {sys.platform}")
 
 
+def _assert_no_handle_growth(baseline: int, final: int, tolerance: int = 1) -> None:
+    """Fail only when handle/FD count grows beyond tolerance (negative drift is permitted)."""
+    assert final - baseline <= tolerance, (
+        f"Descriptor/handle leak detected: baseline={baseline}, final={final}"
+    )
+
+
 def test_shm_reader_zero_handle_leak_windows():
     """Verify that SHMReader attach/read/detach cycles leak zero OS handles or file descriptors."""
     shm_name = "test_handle_leak_v608"
@@ -147,6 +154,40 @@ def test_shm_reader_zero_handle_leak_windows():
     h_final = _count_open_handles_or_fds()
     writer.close()
 
-    assert abs(h_final - h_baseline) <= 1, (
-        f"Descriptor/handle leak detected: baseline={h_baseline}, final={h_final}"
-    )
+    _assert_no_handle_growth(h_baseline, h_final, tolerance=1)
+
+
+def test_shm_reader_handle_growth_detection():
+    """Verify negative drift is tolerated and real handle/FD growth (>1) fails."""
+    import gc
+
+    _assert_no_handle_growth(85, 83, tolerance=1)
+    _assert_no_handle_growth(337, 334, tolerance=1)
+
+    with pytest.raises(AssertionError, match="Descriptor/handle leak detected"):
+        _assert_no_handle_growth(100, 102, tolerance=1)
+
+    shm_name = "test_handle_leak_v608_growth"
+    writer = SHMWriter(name=shm_name, slot_count=64)
+    writer.write_tick(seq=1, symbol="BTC/USD", source="BIN", price=50000.0, size=1.0)
+    leaked_readers: list[SHMReader] = []
+    try:
+        r_warm = SHMReader(name=shm_name)
+        r_warm.read_slot(1)
+        r_warm.close()
+
+        gc.collect()
+        baseline = _count_open_handles_or_fds()
+
+        for _ in range(10):
+            leaked_readers.append(SHMReader(name=shm_name))
+
+        gc.collect()
+        after_leak = _count_open_handles_or_fds()
+
+        with pytest.raises(AssertionError, match="Descriptor/handle leak detected"):
+            _assert_no_handle_growth(baseline, after_leak, tolerance=1)
+    finally:
+        for reader in leaked_readers:
+            reader.close()
+        writer.close()
