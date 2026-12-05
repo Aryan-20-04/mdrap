@@ -93,8 +93,10 @@ mdrap doctor --json
 | Workload Tier | Daily Events | CPU Cores | RAM | Storage Type | Recommended Instance |
 |---|---|---|---|---|---|
 | **Standard Evaluation** | < 5,000,000 | 4 cores | 8 GB | Standard SSD | AWS `c6i.xlarge` / GCP `c2-standard-4` |
-| **Institutional Desk** | 5M – 50M | 8–16 cores | 32 GB | NVMe SSD | AWS `c6i.4xlarge` / GCP `c2-standard-16` |
-| **High-Frequency Multi-Venue** | > 100,000,000 | 32+ cores | 64 GB+ | Direct-Attached NVMe | Dedicated Bare-Metal with Linux kernel >= 6.0 |
+| **Institutional Desk** | 5M – 50M *(upper bound scoped to isolated C kernel / hardware tiers)* | 8–16 cores | 32 GB | NVMe SSD | AWS `c6i.4xlarge` / GCP `c2-standard-16` |
+| **High-Frequency Multi-Venue** | > 100,000,000 *(isolated C kernel / hardware-accelerated tiers)* | 32+ cores | 64 GB+ | Direct-Attached NVMe | Dedicated Bare-Metal with Linux kernel >= 6.0 |
+
+- **Scope Note**: The `50M+` upper tiers reflect isolated native C kernel / hardware-accelerated scopes (`isolated-c-kernel`); single-process Python `FastQualityEngine.process_sbe_stream()` throughput is roughly **10M–13M EPS** (measured **9.0M–11.06M EPS** with per-call buffer allocation and **13.19M–13.87M EPS** with preallocated `out=` buffers on Windows 11 AMD64).
 
 - **Filesystem**: `ext4` or `xfs` with `noatime` mount option recommended on Linux.
 - **SQLite WAL**: Writes are batched using `executemany` with `PRAGMA synchronous = NORMAL`; NVMe drives keep checkpoints in single-digit milliseconds.
