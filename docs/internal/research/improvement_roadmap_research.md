@@ -1,9 +1,9 @@
 # Research Report: MDRAP Improvement Roadmap Architecture & Scalability
 
 **Subject**: MDRAP Architectural Evolution (Programs I-1 through I-11)  
-**Author**: Antigravity Research Agent  
+**Author**: Internal Engineering Review  
 **Baseline Commit**: `239329f` (v3.1.2)  
-**Target Path**: `docs/research/improvement_roadmap_research.md`  
+**Target Path**: `docs/internal/research/improvement_roadmap_research.md`  
 **Status**: Comprehensive Research & Formal Specification  
 **Confidence Scheme**:
 - `[Verified]`: Confirmed against repository source code, primary documentation, and empirical measurements.
@@ -38,8 +38,8 @@ This research report provides an authoritative analysis, algorithmic formulation
   - `src/mdrap/models.py`: `CanonicalEvent`, `RawEvent`, `ReasonRegistry`. `[Verified]`
   - `src/mdrap/projection.py`: Read-side SQLite projections and checkpointing. `[Verified]`
 - **Tier 2 (Audit Evidence & Empirical Benchmark Telemetry)**:
-  - `media_1792385245694_3a053d70.md` ("MDRAP Improvement Roadmap"). `[Verified]`
-  - `media_1792385245689_0ab6a2d1.md` ("Raw measurements: Linux, Python 3.12, 1 vCPU, ext4"). `[Verified]`
+  - Internal MDRAP Improvement Roadmap baseline document. `[Verified]`
+  - Internal raw baseline telemetry ("Linux, Python 3.12, 1 vCPU, ext4"). `[Verified]`
   - `tests/test_audit_remediation.py`: 32 regression invariants. `[Verified]`
 - **Tier 3 (Academic & Standard Precedents)**:
   - Lamport, L. "Time, Clocks, and the Ordering of Events in a Distributed System", CACM (1978).
