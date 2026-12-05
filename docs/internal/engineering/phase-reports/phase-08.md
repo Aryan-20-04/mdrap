@@ -23,7 +23,7 @@
 - **Files Changed / Created:**
   - `src/mdrap/risk.py` (Modified: added `DeprecationWarning` for non-core risk management module)
   - `docs/product/edition-boundaries.md` (Created: specification of tiers, contracts, and licensing)
-  - `docs/engineering/defect-ledger.md` (Modified: marked F-13 as FIXED)
+  - `docs/internal/engineering/defect-ledger.md` (Modified: marked F-13 as FIXED)
   - `tests/test_phase8_edition_boundaries.py` (Created: 3 regression tests for clean core imports, execution, and deprecation warnings)
   - `docs/engineering/phase-reports/phase-08.md` (This report)
 - **Regression Tests Executed & Evidence:**

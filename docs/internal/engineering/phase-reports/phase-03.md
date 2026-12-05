@@ -29,7 +29,7 @@
 - **Files Changed / Created:**
   - `src/mdrap/ingestlog.py` (Modified: defined `IngestLogPoisonedError`, updated `append()` and `append_batch()` for transactional atomicity)
   - `src/mdrap/__init__.py` (Modified: exported `IngestLogError`, `IngestLogCorruptError`, `IngestLogPoisonedError`)
-  - `docs/engineering/defect-ledger.md` (Modified: marked F-04, F-05, F-06 as FIXED)
+  - `docs/internal/engineering/defect-ledger.md` (Modified: marked F-04, F-05, F-06 as FIXED)
   - `tests/test_phase3_wal_batch_atomicity.py` (Created: regression suite for F-04, F-05, F-06)
   - `docs/engineering/phase-reports/phase-03.md` (This report)
 - **Regression Tests Executed & Evidence:**

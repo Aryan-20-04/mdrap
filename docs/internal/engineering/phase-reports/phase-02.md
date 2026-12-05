@@ -29,7 +29,7 @@
     - Heavy IPC synchronization semaphores: rejected because SPMC zero-lock lockless architecture requires readers to remain completely decoupled from writer throughput.
 - **Files Changed / Created:**
   - `src/mdrap/shm.py` (Modified: added `ReaderState`, `_safe_unregister`, unlinked inode detection, heartbeat stale probing, reattach state transitions, safe tracker cleanup)
-  - `docs/engineering/defect-ledger.md` (Modified: marked F-07 as FIXED)
+  - `docs/internal/engineering/defect-ledger.md` (Modified: marked F-07 as FIXED)
   - `docs/engineering/phase-reports/phase-02.md` (This report)
 - **Regression Tests Executed & Evidence:**
   - Targeted test suite:

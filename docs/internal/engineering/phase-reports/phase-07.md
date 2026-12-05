@@ -16,7 +16,7 @@
   - *Chosen (Ponytail minimal diff & standard library):*
     1. **Frame Tagging & Bounded Fan-Out Calculations:** Added source tagging (`BENCH_FANOUT`) to benchmark-emitted frames. Socket reader threads now discard untagged background noise frames, preventing external data contamination. Delivery rates are mathematically capped at `min(100.0, (received / sent) * 100.0)`.
     2. **Single-Node WAL Crash Recovery Benchmark:** In `benchmarks/failover_benchmark.py`, added `run_wal_recovery_benchmark()`, writing batches of uncommitted and committed records across rotated WAL segments, simulating an abrupt crash, and benchmarking time taken to salvage valid frames, discard torn tails, and rebuild the in-memory state.
-    3. **Ledger & Artifact Integrity:** Corrected historical artifacts in `audit/phase11/` to clean 100.0% and updated `docs/engineering/defect-ledger.md` marking F-02, F-03, and F-11 as FIXED.
+    3. **Ledger & Artifact Integrity:** Corrected historical artifacts in `audit/phase11/` to clean 100.0% and updated `docs/internal/engineering/defect-ledger.md` marking F-02, F-03, and F-11 as FIXED.
   - *Rejected:*
     - Fictitious distributed multi-node simulation harnesses: rejected to maintain strict architectural truthfulness for MDRAP as a single-node engine.
 - **Files Changed / Created:**
@@ -25,7 +25,7 @@
   - `scripts/test_phase11_fanout.py` (Modified: added `BENCH_FANOUT` source filter and bounded delivery rate)
   - `audit/phase11/fanout_client_receipt_results.json` (Modified: corrected contaminated delivery rate to 100.0%)
   - `audit/phase11/fanout_networked_results.json` (Modified: corrected contaminated delivery rate to 100.0%)
-  - `docs/engineering/defect-ledger.md` (Modified: updated F-02, F-03, F-11 to FIXED)
+  - `docs/internal/engineering/defect-ledger.md` (Modified: updated F-02, F-03, F-11 to FIXED)
   - `tests/test_phase7_benchmark_integrity.py` (Created: 4 regression tests for delivery rate bounds, percentile consistency, and WAL recovery)
   - `docs/engineering/phase-reports/phase-07.md` (This report)
 - **Regression Tests Executed & Evidence:**

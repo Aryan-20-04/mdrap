@@ -26,7 +26,7 @@
 - **Files Changed / Created:**
   - `src/mdrap/engine.py` (Modified: added strict `event_type` schema and structural validation)
   - `src/mdrap/fastpath.py` (Modified: map `c_ev_type` cleanly to C kernel in `_evaluate_unlocked` and `_evaluate_batch_unlocked`)
-  - `docs/engineering/defect-ledger.md` (Modified: marked F-09, F-10, F-12 as FIXED)
+  - `docs/internal/engineering/defect-ledger.md` (Modified: marked F-09, F-10, F-12 as FIXED)
   - `tests/test_phase5_event_type_parity.py` (Created: 18 differential parity and schema tests)
   - `tests/test_engine_deterministic.py` (Modified: explicit `event_type: TRADE` on healthy test payload)
   - `tests/test_projection.py` (Modified: explicit `event_type: TRADE` on valid projection test payloads)

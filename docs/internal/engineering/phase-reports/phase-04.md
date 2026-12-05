@@ -26,7 +26,7 @@
     - Adding external thread-supervision dependencies: rejected because native Python `threading.Thread.is_alive()` provides instantaneous liveness tracking without overhead.
 - **Files Changed / Created:**
   - `src/mdrap/service.py` (Modified: added ingestion error tracking, per-event exception isolation in `_ingestion_loop`, safe field parsing in `_process_and_broadcast`, and thread health checks in `is_degraded` and `stats`)
-  - `docs/engineering/defect-ledger.md` (Modified: marked F-08 as FIXED)
+  - `docs/internal/engineering/defect-ledger.md` (Modified: marked F-08 as FIXED)
   - `tests/test_phase4_ingest_failure_isolation.py` (Created: regression suite for F-08)
   - `docs/engineering/phase-reports/phase-04.md` (This report)
 - **Regression Tests Executed & Evidence:**

@@ -23,12 +23,12 @@
   - **F-11 (Fan-Out Delivery Rate > 100%):** `benchmarks/fanout_scaling_benchmark.py` counts background ticks from the simulator alongside test events, reporting delivery rates up to 257.65%.
   - **F-13 (Scope Sprawl):** Core package includes options pricing, TCA, risk models, and marine vessel AIS tracking.
 - **Design Chosen and Alternatives Rejected:**
-  - *Chosen:* Keep Phase 0 strictly read-only and analytical. Zero production code edits. Create structured tracking ledgers (`docs/engineering/defect-ledger.md` and `docs/engineering/claim-ledger.md`).
+  - *Chosen:* Keep Phase 0 strictly read-only and analytical. Zero production code edits. Create structured tracking ledgers (`docs/internal/engineering/defect-ledger.md` and `docs/internal/engineering/claim-ledger.md` (removed)).
   - *Rejected:* Attempting to fix defects during Phase 0 was explicitly rejected to ensure baseline truth is preserved without confounding variables.
 - **Files Changed / Created:**
   - `docs/engineering/baseline/suite_baseline_20261015.log` (New, 1468 lines)
-  - `docs/engineering/defect-ledger.md` (New, 13 defects documented)
-  - `docs/engineering/claim-ledger.md` (New, 10 claims audited)
+  - `docs/internal/engineering/defect-ledger.md` (New, 13 defects documented)
+  - `docs/internal/engineering/claim-ledger.md` (removed; historical 10-claim audit)
   - `docs/engineering/phase-reports/phase-00.md` (This report)
 - **Regression Tests Added:** None in Phase 0 (targeted repros executed interactively). Dedicated regression test suites will be added in Phases 1–5.
 - **Full Suite Execution Results:**
@@ -49,8 +49,8 @@
   - [x] Every finding (F-01 through F-13) reproduced or confirmed with concrete evidence.
   - [x] The 3 SHM restart failure mechanisms verified (POSIX unlinked inode vs Windows kernel section).
   - [x] Working-tree mutation verified clean (0 files dirty).
-  - [x] Defect ledger (`docs/engineering/defect-ledger.md`) committed.
-  - [x] Claim ledger (`docs/engineering/claim-ledger.md`) committed.
+  - [x] Defect ledger (`docs/internal/engineering/defect-ledger.md`) committed.
+  - [x] Claim ledger (`docs/internal/engineering/claim-ledger.md` (removed)) committed.
   - [x] Zero code fixes mixed into baseline freeze commit.
 - **Residual Risks:**
   - POSIX shared memory behavior (F-07) requires targeted validation in Linux container / WSL environment during Phase 2.
