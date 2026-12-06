@@ -7,7 +7,7 @@ def test_build_finds_canonically_named_contrib_sdist(tmp_path, monkeypatch):
     def fake_build(*args, **kwargs):
         version = verify_release_artifacts.VERSION
         (tmp_path / f"mdrap_contrib-{version}-py3-none-any.whl").touch()
-        (tmp_path / f"mdrap-contrib-{version}.tar.gz").touch()
+        (tmp_path / f"mdrap_contrib-{version}.tar.gz").touch()
 
     monkeypatch.setattr(verify_release_artifacts.subprocess, "run", fake_build)
 
@@ -16,4 +16,4 @@ def test_build_finds_canonically_named_contrib_sdist(tmp_path, monkeypatch):
     assert wheel.name == (
         f"mdrap_contrib-{verify_release_artifacts.VERSION}-py3-none-any.whl"
     )
-    assert sdist.name == f"mdrap-contrib-{verify_release_artifacts.VERSION}.tar.gz"
+    assert sdist.name == f"mdrap_contrib-{verify_release_artifacts.VERSION}.tar.gz"
