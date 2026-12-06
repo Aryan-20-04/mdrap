@@ -9,11 +9,15 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tomllib
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
 
 from mdrap.alert_sinks import WebhookAlertSink
 from mdrap.alerts import Alert, AlertType
