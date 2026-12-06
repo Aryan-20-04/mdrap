@@ -25,8 +25,12 @@ def build(project: Path, distribution: str) -> tuple[Path, Path]:
     )
     normalized = distribution.replace("-", "_")
     wheel = next(DIST.glob(f"{normalized}-{VERSION}-*.whl"))
-    sdist = DIST / f"{normalized}-{VERSION}.tar.gz"
-    assert sdist.is_file(), f"missing sdist {sdist}"
+    sdist_candidates = (
+        DIST / f"{normalized}-{VERSION}.tar.gz",
+        DIST / f"{distribution}-{VERSION}.tar.gz",
+    )
+    sdist = next((path for path in sdist_candidates if path.is_file()), None)
+    assert sdist is not None, f"missing sdist; expected one of {sdist_candidates}"
     return wheel, sdist
 
 
