@@ -58,16 +58,14 @@ def test_cli_microstructure_and_books(parser):
 
 
 def test_cli_venues_and_symbology(parser):
-    _run_cmd(parser, ["markets"])
-    _run_cmd(parser, ["venues"])
+    _run_cmd(parser, ["report", "venues"])
     import mdrap.symbology as symbology
-    import mdrap.fx as fx
+    from mdrap.venues import get_venue
 
     info = symbology.resolve_symbol("AAPL")
     assert info.ticker == "AAPL"
     assert symbology.get_native_currency("RELIANCE.NS") == "INR"
-    matrix = fx.FXMatrix()
-    assert matrix.get_rate("USD", "INR") > 0
+    assert get_venue("XNYS").currency == "USD"
 
 
 def test_cli_vessel_alternative_data(parser):
@@ -105,26 +103,47 @@ def test_cli_execution_pipelines(parser):
             "10",
         ],
     )
-    _run_cmd(parser, ["feed", "--source", "crypto", "-c", "5", "--mock"])
+    _run_cmd(parser, ["feed", "--source", "polygon", "-c", "5", "--mock"])
 
 
-def test_cli_trading_commands(parser):
-    # Trading engine commands
-    _run_cmd(parser, ["backtest", "-i", "AAPL"])
-    _run_cmd(parser, ["risk"])
-    _run_cmd(parser, ["bars", "summary"])
-    _run_cmd(parser, ["bars", "instruments"])
-    _run_cmd(parser, ["options", "price", "-s", "150", "-k", "150", "-e", "30"])
-    _run_cmd(parser, ["options", "chain", "-s", "150"])
-    _run_cmd(parser, ["news", "latest", "-l", "5"])
-    _run_cmd(parser, ["news", "summary"])
-    _run_cmd(parser, ["alert", "list"])
-    _run_cmd(parser, ["watchlist", "list"])
-    _run_cmd(parser, ["portfolio", "summary"])
-    _run_cmd(parser, ["features", "list", "-i", "AAPL"])
-    _run_cmd(parser, ["schedule", "list"])
-    _run_cmd(parser, ["schedule", "eod"])
-    _run_cmd(parser, ["corpact", "list", "-i", "AAPL"])
+def test_cli_excludes_decoupled_commands(parser):
+    choices = parser._subparsers._group_actions[0].choices
+    removed_commands = {
+        "markets",
+        "venues",
+        "world",
+        "backtest",
+        "bt",
+        "risk",
+        "var",
+        "cvar",
+        "bars",
+        "bardb",
+        "options",
+        "opt",
+        "greeks",
+        "news",
+        "sentiment",
+        "alert",
+        "alerts",
+        "watchlist",
+        "wl",
+        "portfolio",
+        "port",
+        "pnl",
+        "corpact",
+        "splits",
+        "dividends",
+        "features",
+        "feat",
+        "schedule",
+        "sched",
+        "cron",
+    }
+    assert not removed_commands.intersection(cli.MNEMONIC_MAP)
+    assert not removed_commands.intersection(cli.ALL_CANONICAL_COMMANDS)
+    for command in removed_commands:
+        assert command not in choices
 
 
 def test_cli_typo_correction(parser):

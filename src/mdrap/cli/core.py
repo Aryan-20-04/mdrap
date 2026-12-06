@@ -542,22 +542,23 @@ def cmd_stress(args):
     n_events = getattr(args, "events", 25_000)
 
     # Lightweight deterministic benchmark pass
-    res = run_benchmark(events=min(n_events, 5_000))
-    lat_us = res.get("processing_latency_us", {})
+    res = run_benchmark(SimulatorConfig(num_events=min(n_events, 5_000)))
+    performance = res["performance"]
+    lat_us = performance["processing_latency_us"]
 
     t1_cols = [
-        ("Module / Subsystem", "cyan", 28),
-        ("Events", "dim", 12),
-        ("Throughput", "green", 14),
-        ("p50", "yellow", 10),
-        ("p99", "red", 10),
-        ("Status", "bold green", 12),
+        ("Module / Subsystem", "left", "cyan"),
+        ("Events", "right", "dim"),
+        ("Throughput", "right", "green"),
+        ("p50", "right", "yellow"),
+        ("p99", "right", "red"),
+        ("Status", "center", "bold green"),
     ]
     t1_rows = [
         [
             f"Stress [{target}]",
             f"{n_events:,}",
-            f"{res.get('events_per_sec', 0):>10,.1f} eps",
+            f"{performance['throughput_eps']:>10,.1f} eps",
             f"{lat_us.get('p50', 0):.1f} µs",
             f"{lat_us.get('p99', 0):.1f} µs",
             "PASS",
@@ -570,7 +571,7 @@ def cmd_stress(args):
         Panel(
             f"[bold green]1. ONE MILLION TRANSACTIONS / DAY (1M / Day)[/bold green]\n"
             f"  • Continuous Demand: [bold cyan]11.6 events/sec[/bold cyan]  |  Peak Market Open: [bold cyan]400 events/sec[/bold cyan]\n"
-            f"  • Platform Capacity: [bold green]{res.get('events_per_sec', 0):,.0f} events/sec[/bold green]\n"
+            f"  • Platform Capacity: [bold green]{performance['throughput_eps']:,.0f} events/sec[/bold green]\n"
             f"  • [bold green]Verdict:[/bold green] CERTIFIED_SUSTAINED\n\n"
             f"[bold yellow]2. ONE BILLION TRANSACTIONS / DAY (1B / Day)[/bold yellow]\n"
             f"  • Continuous Demand: [bold cyan]11,574 events/sec[/bold cyan] (24/7 sustained)\n"
