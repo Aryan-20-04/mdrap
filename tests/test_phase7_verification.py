@@ -23,6 +23,7 @@ import pytest
 from mdrap.models import CanonicalEvent, EventType, QualityStatus, Reason, RawEvent
 from mdrap.gateway import normalize
 from mdrap.quality import QualityEngine
+
 try:
     from mdrap.partition import SymbolPartitioner, ConsumerFanoutManager, ShardConfig
 except ImportError:
@@ -131,29 +132,6 @@ def test_property_sbe_serialization_roundtrip():
         assert abs(dec_sz_fixed / 10_000 - sz) < 1e-4
 
 
-def test_property_monotonic_sequence_generation():
-    """Assert sequence numbers are strictly monotonic with zero inversions or gaps."""
-    if SymbolPartitioner is None:
-        pytest.skip("partition module pruned in read-only core")
-    partitioner = SymbolPartitioner(num_shards=2, mode="range")
-    symbols = ["AAPL", "MSFT", "AMZN", "NVDA", "TSLA", "META"]
-
-    shard_counters = {0: 0, 1: 0}
-
-    for i in range(1, 1001):
-        sym = symbols[i % len(symbols)]
-        shard_id = partitioner.get_shard_id(sym)
-        shard_counters[shard_id] += 1
-        current_seq = shard_counters[shard_id]
-
-        assert current_seq > 0
-        assert shard_id in (0, 1)
-
-    assert shard_counters[0] + shard_counters[1] == 1000
-    assert shard_counters[0] > 0
-    assert shard_counters[1] > 0
-
-
 def test_property_quality_status_dominance_lattice():
     """Assert QualityStatus priority satisfies INVALID > SUSPICIOUS > VALID unconditionally."""
     statuses = [QualityStatus.VALID, QualityStatus.SUSPICIOUS, QualityStatus.INVALID]
@@ -176,25 +154,6 @@ def test_property_quality_status_dominance_lattice():
             assert agg == QualityStatus.SUSPICIOUS
         else:
             assert agg == QualityStatus.VALID
-
-
-def test_property_bounded_queue_backpressure():
-    """Assert that bursts exceeding queue capacity maintain fixed bounds and record drops."""
-    if ConsumerFanoutManager is None:
-        pytest.skip("partition module pruned in read-only core")
-    capacity = 100
-    fanout = ConsumerFanoutManager(max_buffer_per_client=capacity)
-    session = fanout.register_consumer("client-1", "tenant-1")
-
-    # Inject burst of 250 events (exceeds capacity by 150)
-    frame = b"TEST_PAYLOAD" * 10
-    for i in range(1, 251):
-        fanout.broadcast_event("AAPL", frame)
-
-    # Queue must not exceed capacity
-    assert session.stream_queue.qsize() <= capacity
-    # Eviction triggers upon >= 10 drops
-    assert session.frames_dropped >= 10 or not session.is_active
 
 
 # ---------------------------------------------------------------------------
@@ -273,20 +232,6 @@ def test_metamorphic_live_versus_replay_equivalence():
         import shutil
 
         shutil.rmtree(tmp_dir, ignore_errors=True)
-
-
-def test_metamorphic_read_idempotency():
-    """Assert repeated read inspection has zero side effects on internal state."""
-    if SymbolPartitioner is None:
-        pytest.skip("partition module pruned in read-only core")
-    partitioner = SymbolPartitioner(num_shards=2, mode="hash")
-
-    # Initial query
-    s1 = partitioner.get_shard_id("NVDA")
-    s2 = partitioner.get_shard_id("NVDA")
-    s3 = partitioner.get_shard_id("NVDA")
-
-    assert s1 == s2 == s3
 
 
 # ---------------------------------------------------------------------------

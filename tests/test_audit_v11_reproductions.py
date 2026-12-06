@@ -485,14 +485,14 @@ def test_e12_engine_submit_append_batch_forces_fsync():
         shutil.rmtree(td, ignore_errors=True)
 
 
-def test_e13_snapshot_holds_lock_measurement():
-    """E13: save_snapshot() releases lock before disk I/O, allowing concurrent submits without contention."""
+def _run_e13_snapshot_lock_free() -> tuple[list[float], bool]:
+    """Run concurrent submit calls while snapshotting and return sorted latencies and snapshot presence."""
     import threading
 
     td = _safe_td()
     snap_path = os.path.join(td, "snapshot.json")
+    engine = Engine(path=td)
     try:
-        engine = Engine(path=td)
         for i in range(100):
             engine.submit(
                 RawEvent(
@@ -506,7 +506,7 @@ def test_e13_snapshot_holds_lock_measurement():
                 )
             )
 
-        submit_latencies = []
+        submit_latencies: list[float] = []
         stop_worker = threading.Event()
 
         def worker():
@@ -523,8 +523,8 @@ def test_e13_snapshot_holds_lock_measurement():
                         },
                     )
                 )
-                dt = (time.perf_counter() - t0) * 1000.0  # ms
-                submit_latencies.append(dt)
+                assert dec is not None
+                submit_latencies.append((time.perf_counter() - t0) * 1000.0)
                 time.sleep(0.001)
 
         th = threading.Thread(target=worker, daemon=True)
@@ -537,38 +537,60 @@ def test_e13_snapshot_holds_lock_measurement():
         stop_worker.set()
         th.join(timeout=2.0)
 
-        assert len(submit_latencies) > 0
         submit_latencies.sort()
-        p99 = submit_latencies[int(len(submit_latencies) * 0.99)]
-        assert p99 < 150.0, f"Submit latency during snapshot exceeded target: {p99:.2f}ms"
+        return submit_latencies, os.path.isfile(snap_path)
     finally:
         engine.close()
         shutil.rmtree(td, ignore_errors=True)
+
+
+def test_e13_snapshot_holds_lock_measurement():
+    """E13: save_snapshot() releases lock before disk I/O, allowing concurrent submits without deadlock."""
+    submit_latencies, snap_exists = _run_e13_snapshot_lock_free()
+    assert len(submit_latencies) > 0
+    assert snap_exists is True
+
+
+@pytest.mark.timing
+def test_e13_snapshot_holds_lock_measurement_timing():
+    """E13 timing guard: Concurrent submit p99 remains below 150ms during snapshot."""
+    submit_latencies, _ = _run_e13_snapshot_lock_free()
+    assert len(submit_latencies) > 0
+    p99 = submit_latencies[int(len(submit_latencies) * 0.99)]
+    assert p99 < 150.0, f"Submit latency during snapshot exceeded target: {p99:.2f}ms"
 
 
 def test_e14_json_dumps_overhead_in_submit():
     """E14: submit() executes fast structural estimation bypassing json.dumps for small events and enforcing limits."""
     from mdrap.engine import estimate_payload_size
 
-    # Flat market event
     flat_payload = {
         "instrument": "AAPL",
         "event_type": "TRADE",
         "price": 150.0,
         "quantity": 10,
     }
-    # Fast estimation is an upper bound on actual size
     est = estimate_payload_size(flat_payload, max_bytes=1000)
     actual = len(json.dumps(flat_payload, default=str))
     assert est >= actual
     assert est <= 1000
 
-    # Oversize payload is flagged strictly
     over_payload = {"instrument": "AAPL", "data": "X" * 2000}
     est_over = estimate_payload_size(over_payload, max_bytes=500)
     assert est_over > 500
 
-    # Microbench: verify estimation runs in sub-2µs
+
+@pytest.mark.timing
+def test_e14_json_dumps_overhead_in_submit_timing():
+    """E14 timing guard: estimate_payload_size runs under 5us/event."""
+    from mdrap.engine import estimate_payload_size
+
+    flat_payload = {
+        "instrument": "AAPL",
+        "event_type": "TRADE",
+        "price": 150.0,
+        "quantity": 10,
+    }
     t0 = time.perf_counter()
     for _ in range(10_000):
         estimate_payload_size(flat_payload, max_bytes=1000)

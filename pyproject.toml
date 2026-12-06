@@ -3,7 +3,7 @@ requires = ["setuptools>=61.0", "wheel>=0.40.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "mdrap-core"
+name = "mdrap"
 dynamic = ["version"]
 description = "Market Data Reliability & Acceleration Platform - Financial market infrastructure for converting noisy market feeds into validated canonical streams"
 readme = "README.md"
@@ -84,13 +84,14 @@ test = [
     "setuptools>=61.0",
     "build>=1.0.0",
     "wheel>=0.40.0",
-    "pip-audit>=2.7.0",
+]
+audit = [
+    "pip-audit>=2.7.0,<3.0.0",
 ]
 dev = [
     "setuptools>=61.0",
     "build>=1.0.0",
     "wheel>=0.40.0",
-    "pip-audit>=2.7.0",
     "ruff>=0.1.0",
     "pytest>=9.0.3",
     "pytest-timeout>=2.3.0",
@@ -129,6 +130,7 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.cmdclass]
 build_py = "mdrap_build.CleanBuildPy"
+build_ext = "mdrap_build.FastpathBuildExt"
 
 [tool.setuptools.dynamic]
 version = {attr = "mdrap._version.__version__"}
@@ -141,10 +143,8 @@ version = {attr = "mdrap._version.__version__"}
     "rules.def",
     "py.typed",
     "*.pyi",
+    "samples/*.jsonl",
 ]
-
-[tool.setuptools.exclude-package-data]
-"*" = ["*.dll", "*.so", "*.dylib", "*.pyd"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -153,6 +153,13 @@ include = ["mdrap", "mdrap.*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
+addopts = ["--strict-markers", "-m", "not slow and not network and not timing"]
+markers = [
+    "slow: marks tests as slow (stress/throughput/soak — deselected by default, run with pytest -m slow)",
+    "network: marks tests that require external network access (deselected by default, run with pytest -m network)",
+    "native: marks tests that inherently require compiled native C fastpath/SHM binaries",
+    "timing: marks wall-clock latency, drift, and throughput threshold tests (deselected by default, run with pytest -m timing)",
+]
 filterwarnings = [
     "ignore:.*PytestDeprecationWarning.*:DeprecationWarning",
     "ignore:.*pytest_asyncio.*:DeprecationWarning",
@@ -179,6 +186,12 @@ ignore = [
     "F405",  # Undefined from star imports
     "F401",  # Unused imports in package shims and interfaces
 ]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E402"]
+"scripts/**" = ["E402"]
+"tools/**" = ["E402"]
+"benchmarks/**" = ["E402"]
 
 
 [tool.mypy]

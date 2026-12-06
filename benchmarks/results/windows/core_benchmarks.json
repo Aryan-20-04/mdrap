@@ -1,0 +1,78 @@
+{
+  "metadata": {
+    "os": "windows",
+    "os_platform": "Windows-11-10.0.26200-SP0",
+    "arch": "AMD64",
+    "cpu": "Intel64 Family 6 Model 154 Stepping 4, GenuineIntel",
+    "cpu_count": 12,
+    "python_version": "3.13.1",
+    "fastpath_active": true,
+    "seed": 42,
+    "git_commit": "2a196de50462baf4760b5407b7dbd25e3ddf7a64",
+    "timestamp": 1796312369.5545387,
+    "timestamp_iso": "2026-12-03T15:39:29Z"
+  },
+  "python_pipeline": {
+    "num_events": 10000,
+    "elapsed_s": 0.5301,
+    "events_per_second": 18863.9,
+    "rss_mb_growth": 0.44,
+    "latencies_us": {
+      "p50": 34.9,
+      "p95": 59.4,
+      "p99": 121.6,
+      "p999": 264.1,
+      "max": 1121.6
+    }
+  },
+  "native_pipeline": {
+    "native_accelerated": true,
+    "num_events": 9996,
+    "elapsed_s": 0.0225,
+    "events_per_second": 444569.0,
+    "latencies_us": {
+      "p50": 1.9,
+      "p95": 2.42,
+      "p99": 4.5,
+      "p999": 12.41,
+      "max": 95.3
+    },
+    "pure_python_fallback": {
+      "num_events": 9996,
+      "elapsed_s": 0.093,
+      "events_per_second": 107459.0,
+      "latencies_us": {
+        "p50": 6.2,
+        "p95": 19.9,
+        "p99": 28.6,
+        "p999": 161.1,
+        "max": 1324.9
+      }
+    },
+    "native_speedup_factor": 4.14
+  },
+  "ingest_log": {
+    "num_events": 10000,
+    "append_elapsed_s": 0.2884,
+    "append_rate_eps": 34668.4,
+    "recovery_elapsed_s": 0.1407,
+    "recovery_rate_eps": 71048.3
+  },
+  "sqlite_projection": {
+    "num_events": 10000,
+    "batch_size": 500,
+    "elapsed_s": 0.1798,
+    "events_per_second": 55610.8
+  },
+  "end_to_end_engine": {
+    "num_events": 10000,
+    "batch_size": 500,
+    "elapsed_s": 1.1047,
+    "events_per_second": 9051.9,
+    "rss_mb_growth": 3.08,
+    "persisted_canonical_ticks": 1289,
+    "log_head_offset": 10000,
+    "projection_lag": 0,
+    "health_status": "HEALTHY"
+  }
+}

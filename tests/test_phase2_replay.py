@@ -126,8 +126,8 @@ def test_demanding_multi_event_and_multi_asset_replay():
         assert res1_inc2.replayed_state_hash == res2_inc2.replayed_state_hash
 
 
-def test_high_volume_10k_events_replay_performance():
-    """Verify deterministic replay stability across 10,000 events."""
+def _run_10k_replay_check() -> float:
+    """Populate 10k events, run two replay passes asserting deterministic hash equality, and return pass-A seconds."""
     with tempfile.TemporaryDirectory() as td:
         db_path = os.path.join(td, "replay_10k.db")
         store = Store(db_path)
@@ -137,7 +137,7 @@ def test_high_volume_10k_events_replay_performance():
         batch: list[CanonicalEvent] = []
 
         for i in range(10_000):
-            ts = t_start + i * 0.001  # 1ms intervals (10 seconds total stream)
+            ts = t_start + i * 0.001
             q_stat = QualityStatus.VALID
             reasons = []
             if i == 5000:
@@ -176,20 +176,29 @@ def test_high_volume_10k_events_replay_performance():
         engine = IncidentReplayEngine(db_path=db_path)
 
         t0 = time.perf_counter()
-        # Replay with 2.0s buffer around tick 5000 (corresponds to ~4,000 events)
         res_a = engine.replay_incident(inc.incident_id, buffer_s=2.0)
         t_elapsed_a = time.perf_counter() - t0
 
-        t1 = time.perf_counter()
         res_b = engine.replay_incident(inc.incident_id, buffer_s=2.0)
-        t_elapsed_b = time.perf_counter() - t1
 
         assert res_a.events_replayed >= 3000
         assert res_a.replayed_state_hash == res_b.replayed_state_hash
         assert res_a.is_reproducible is True
         assert "TS_IMPLAUSIBLE" in res_a.reproduced_anomalies
-        # Replay should execute in under 2 seconds for thousands of ticks
-        assert t_elapsed_a < 3.0
+        return t_elapsed_a
+
+
+def test_high_volume_10k_events_replay_performance():
+    """Verify deterministic replay stability across 10,000 events."""
+    elapsed_s = _run_10k_replay_check()
+    assert elapsed_s > 0.0
+
+
+@pytest.mark.timing
+def test_high_volume_10k_events_replay_performance_timing():
+    """Verify 10k-window incident replay completes within 3 seconds."""
+    t_elapsed_a = _run_10k_replay_check()
+    assert t_elapsed_a < 3.0
 
 
 def test_extended_buffer_window_expansion():
@@ -214,7 +223,9 @@ def test_extended_buffer_window_expansion():
                 ask_price=140.5 + i,
                 bid_size=10.0,
                 ask_size=10.0,
-                quality_status=QualityStatus.VALID if i != 6 else QualityStatus.SUSPICIOUS,
+                quality_status=QualityStatus.VALID
+                if i != 6
+                else QualityStatus.SUSPICIOUS,
                 reasons=["SEQUENCE_GAP"] if i == 6 else [],
             )
             for i in range(13)

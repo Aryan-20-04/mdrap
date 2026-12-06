@@ -63,6 +63,7 @@ from mdrap.protocol import (
     pack_depth_frame,
     MAGIC,
 )
+
 try:
     from mdrap.pcap import MoldUDP64Dissector, MOLDUDP64_HEADER_STRUCT
 except ImportError:
@@ -296,58 +297,3 @@ class TestBinaryStreamParserAdversarialFuzzing:
             noise = rng.randbytes(noise_len)
             events = parser.feed(noise)
             assert isinstance(events, list)
-
-
-class TestMoldUDP64DissectorAdversarialFuzzing:
-    """Fuzzing the MoldUDP64 multicast dissector."""
-
-    def test_fuzz_moldudp64_dissector(self):
-        """Feed 20,000 mutated MoldUDP64 datagrams to dissector."""
-        if MoldUDP64Dissector is None:
-            pytest.skip("pcap module pruned in read-only core")
-        rng = random.Random(777)
-
-        # Baseline valid MoldUDP64 packet: 10-byte session + 8-byte seq + 2-byte count
-        sess = b"MDRAP_SESS"
-        seq = 100
-        count = 2
-        msg1 = b"A" + b"\x00" * 35
-        msg2 = b"E" + b"\x00" * 30
-        hdr = MOLDUDP64_HEADER_STRUCT.pack(sess, seq, count)
-        valid_packet = (
-            hdr
-            + struct.pack("!H", len(msg1))
-            + msg1
-            + struct.pack("!H", len(msg2))
-            + msg2
-        )
-
-        for _ in range(20_000):
-            mutated = _mutate_bytes(valid_packet, rng)
-            s_id, s_num, msgs = MoldUDP64Dissector.dissect(mutated)
-            assert isinstance(s_id, str)
-            assert isinstance(s_num, int)
-            assert isinstance(msgs, list)
-
-
-class TestEndToEndFuzzingWithOrderBookTracker:
-    """End-to-end integration: feed fuzzed MoldUDP64 packets into ITCHOrderBookTracker."""
-
-    def test_fuzz_dissect_and_order_book_reconstruction(self):
-        """Verify that parsed/fuzzed messages routed into ITCHOrderBookTracker never crash."""
-        if MoldUDP64Dissector is None:
-            pytest.skip("pcap module pruned in read-only core")
-        rng = random.Random(555)
-        tracker = ITCHOrderBookTracker()
-
-        for _ in range(5_000):
-            # Synthesize random packet
-            blob = rng.randbytes(rng.randint(10, 200))
-            _, _, msgs = MoldUDP64Dissector.dissect(blob)
-            for m in msgs:
-                if len(m) >= 1:
-                    msg_type = m[:1]
-                    body = m[1:]
-                    parsed = ITCHParser.parse_payload(msg_type, body)
-                    if parsed:
-                        tracker.process_message(parsed)

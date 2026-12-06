@@ -31,11 +31,21 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from mdrap.clock import SystemClock
 from mdrap.engine import Engine, EngineConfig
+from mdrap.fastpath import HAS_FASTPATH, FastQualityEngine, is_available
+from mdrap.gateway import SchemaError, normalize
 from mdrap.ingestlog import IngestLog
 from mdrap.metrics import get_rss_mb, percentile
 from mdrap.models import RawEvent
 from mdrap.projection import SQLiteProjection
 from mdrap.simulator import FeedSimulator, SimulatorConfig
+
+
+def _os_bucket() -> str:
+    if sys.platform.startswith("linux"):
+        return "linux"
+    if sys.platform == "darwin":
+        return "macos"
+    return "windows"
 
 
 def get_git_commit() -> str:
@@ -52,14 +62,19 @@ def get_git_commit() -> str:
         return "UNKNOWN"
 
 
-def get_system_metadata() -> dict[str, Any]:
+def get_system_metadata(seed: int = 42) -> dict[str, Any]:
     return {
-        "os": platform.platform(),
-        "processor": platform.processor() or platform.machine(),
+        "os": _os_bucket(),
+        "os_platform": platform.platform(),
+        "arch": platform.machine(),
+        "cpu": platform.processor() or platform.machine(),
         "cpu_count": os.cpu_count(),
         "python_version": sys.version.split()[0],
+        "fastpath_active": bool(HAS_FASTPATH and is_available()),
+        "seed": seed,
         "git_commit": get_git_commit(),
         "timestamp": time.time(),
+        "timestamp_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
 
 
@@ -109,40 +124,61 @@ def benchmark_python_pipeline(
 # ---------------------------------------------------------------------------
 # 2. Native Pipeline Benchmark
 # ---------------------------------------------------------------------------
+def _latency_summary(latencies_us: list[float]) -> dict[str, float]:
+    sorted_lats = sorted(latencies_us)
+    return {
+        "p50": round(percentile(sorted_lats, 0.50), 2),
+        "p95": round(percentile(sorted_lats, 0.95), 2),
+        "p99": round(percentile(sorted_lats, 0.99), 2),
+        "p999": round(percentile(sorted_lats, 0.999), 2),
+        "max": round(max(sorted_lats) if sorted_lats else 0.0, 2),
+    }
+
+
 def benchmark_native_pipeline(
     num_events: int = 20_000, seed: int = 42
 ) -> dict[str, Any]:
-    """Measure C fastpath quality evaluation if available, or report pure Python fallback."""
-    try:
-        from mdrap.fastpath import FastQualityEngine, is_fastpath_available
-
-        native_active = is_fastpath_available()
-    except ImportError:
-        native_active = False
-
+    """Measure Native C FastQualityEngine vs Pure-Python fallback parity."""
+    native_active = bool(HAS_FASTPATH and is_available())
     sim = FeedSimulator(SimulatorConfig(seed=seed, num_events=num_events))
-    events = [raw for raw, _ in sim.generate()]
+    canonical_pool = []
+    for raw, _ in sim.generate():
+        try:
+            canonical_pool.append(normalize(raw))
+        except SchemaError:
+            pass
 
-    t0 = time.perf_counter()
-    if native_active:
-        fqe = FastQualityEngine()
-        for raw in events:
-            fqe.evaluate_raw(raw)
-    else:
-        # Pure Python fallback
-        engine = Engine()
-        clock = SystemClock()
-        st = engine.state
-        for raw in events:
-            st, _ = engine.step(st, raw, clock)
-    t1 = time.perf_counter()
+    def _run_pass(force_pure: bool) -> dict[str, Any]:
+        fqe = FastQualityEngine(force_pure=force_pure)
+        lats_us: list[float] = []
+        gc.collect()
+        t0 = time.perf_counter()
+        for ev in canonical_pool:
+            ev_t0 = time.perf_counter_ns()
+            fqe.evaluate(ev)
+            lats_us.append((time.perf_counter_ns() - ev_t0) / 1000.0)
+        elapsed = max(0.0001, time.perf_counter() - t0)
+        fqe.close()
+        return {
+            "num_events": len(canonical_pool),
+            "elapsed_s": round(elapsed, 4),
+            "events_per_second": round(len(canonical_pool) / elapsed, 1),
+            "latencies_us": _latency_summary(lats_us),
+        }
 
-    elapsed = max(0.0001, t1 - t0)
+    native_res = _run_pass(force_pure=not native_active)
+    pure_res = _run_pass(force_pure=True)
+    speedup = round(
+        native_res["events_per_second"] / max(1.0, pure_res["events_per_second"]), 2
+    )
     return {
         "native_accelerated": native_active,
-        "num_events": num_events,
-        "elapsed_s": round(elapsed, 4),
-        "events_per_second": round(num_events / elapsed, 1),
+        "num_events": len(canonical_pool),
+        "elapsed_s": native_res["elapsed_s"],
+        "events_per_second": native_res["events_per_second"],
+        "latencies_us": native_res["latencies_us"],
+        "pure_python_fallback": pure_res,
+        "native_speedup_factor": speedup,
     }
 
 
@@ -289,46 +325,55 @@ def main() -> None:
         "--batch-size", type=int, default=500, help="Batch size for batch tests"
     )
     parser.add_argument(
+        "--seed", type=int, default=42, help="Deterministic seed (default: 42)"
+    )
+    parser.add_argument(
         "--output", type=str, default="", help="Path to save output JSON"
     )
     args = parser.parse_args()
 
-    meta = get_system_metadata()
+    meta = get_system_metadata(seed=args.seed)
 
     print("=" * 66)
-    print("MDRAP Phase 6 Comprehensive Benchmark Suite")
+    print("MDRAP Comprehensive Core Benchmark Suite")
     print(
-        f"Platform: {meta['os']} | CPU: {meta['processor']} ({meta['cpu_count']} cores)"
+        f"OS: {meta['os']} ({meta['arch']}) | CPU: {meta['cpu']} ({meta['cpu_count']} cores)"
     )
-    print(f"Python: {meta['python_version']} | Commit: {meta['git_commit'][:10]}")
+    print(
+        f"Python: {meta['python_version']} | Fastpath: {meta['fastpath_active']} | Seed: {meta['seed']} | Commit: {meta['git_commit'][:10]}"
+    )
     print("=" * 66)
 
     print(f"\n1. Measuring Pure Python Pipeline ({args.events} events)...")
-    res_py = benchmark_python_pipeline(num_events=args.events)
+    res_py = benchmark_python_pipeline(num_events=args.events, seed=args.seed)
     print(f"   Throughput: {res_py['events_per_second']:,} ev/s")
     print(
         f"   p50: {res_py['latencies_us']['p50']} us | p99: {res_py['latencies_us']['p99']} us | p99.9: {res_py['latencies_us']['p999']} us"
     )
 
     print(f"\n2. Measuring Native / Fastpath Pipeline ({args.events} events)...")
-    res_native = benchmark_native_pipeline(num_events=args.events)
+    res_native = benchmark_native_pipeline(num_events=args.events, seed=args.seed)
     print(
-        f"   Throughput: {res_native['events_per_second']:,} ev/s (accelerated={res_native['native_accelerated']})"
+        f"   Native: {res_native['events_per_second']:,} ev/s | Fallback: {res_native['pure_python_fallback']['events_per_second']:,} ev/s ({res_native['native_speedup_factor']}x)"
     )
 
     print(f"\n3. Measuring IngestLog WAL ({args.events} events)...")
-    res_wal = benchmark_ingest_log(num_events=args.events)
+    res_wal = benchmark_ingest_log(num_events=args.events, seed=args.seed)
     print(f"   Append Rate: {res_wal['append_rate_eps']:,} ev/s")
     print(f"   Recovery Rate: {res_wal['recovery_rate_eps']:,} ev/s")
 
     print(
         f"\n4. Measuring SQLite Projection ({args.events} events, batch_size={args.batch_size})..."
     )
-    res_proj = benchmark_projection(num_events=args.events, batch_size=args.batch_size)
+    res_proj = benchmark_projection(
+        num_events=args.events, batch_size=args.batch_size, seed=args.seed
+    )
     print(f"   Throughput: {res_proj['events_per_second']:,} ev/s")
 
     print(f"\n5. Measuring End-to-End Engine Pipeline ({args.events} events)...")
-    res_e2e = benchmark_end_to_end(num_events=args.events, batch_size=args.batch_size)
+    res_e2e = benchmark_end_to_end(
+        num_events=args.events, batch_size=args.batch_size, seed=args.seed
+    )
     print(f"   Throughput: {res_e2e['events_per_second']:,} ev/s")
     print(
         f"   Health: {res_e2e['health_status']} | Projection Lag: {res_e2e['projection_lag']}"
@@ -345,9 +390,9 @@ def main() -> None:
 
     out_path = args.output
     if not out_path:
-        out_dir = ROOT / "benchmarks" / "results"
+        out_dir = ROOT / "benchmarks" / "results" / meta["os"]
         out_dir.mkdir(parents=True, exist_ok=True)
-        out_path = str(out_dir / "phase6_benchmarks.json")
+        out_path = str(out_dir / "core_benchmarks.json")
 
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(full_report, f, indent=2)

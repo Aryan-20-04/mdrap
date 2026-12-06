@@ -16,7 +16,7 @@ A deterministic, high-throughput market data validation, normalization, and cryp
 [![Tests](https://img.shields.io/badge/tests-1500%2B%20passing-10b981?style=flat-square)](tests/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-8b5cf6?style=flat-square)](LICENSE)
 [![Language](https://img.shields.io/badge/language-Python%20%7C%20C%20(AVX2)-6366f1?style=flat-square)](src/mdrap/fastpath.c)
-[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-334155?style=flat-square)](#installation)
+[![Platform](https://img.shields.io/badge/platform-Windows%20verified%20%7C%20Linux%20%26%20macOS%20pending%20CI-334155?style=flat-square)](#installation)
 
 [**Quickstart**](#quickstart--demo) &nbsp;•&nbsp; [**Architecture**](docs/architecture.md) &nbsp;•&nbsp; [**API Reference**](docs/api.md) &nbsp;•&nbsp; [**CLI Reference**](docs/cli-reference.md) &nbsp;•&nbsp; [**Benchmarks**](docs/benchmarks.md) &nbsp;•&nbsp; [**Security Model**](docs/security.md)
 
@@ -124,31 +124,22 @@ python tools/verify_evidence.py demo/output/evidence_inc-*.json
 
 ---
 
-## Installation
+## Installation & 5-Second Quickstart
 
-<details open>
-<summary><b>Linux / macOS (pip)</b></summary>
+```bash
+pip install mdrap        # Source build verified on Windows; prebuilt Linux/Windows/macOS wheels pending CI
+mdrap quickstart         # Runs bundled sample ticks -> quarantine -> WAL recovery (<1s)
+mdrap doctor             # Verifies C accelerator, live SHM v3 roundtrip & fsync durability
+```
+
+<details>
+<summary><b>Source Installation (Linux / macOS / Windows)</b></summary>
 
 ```bash
 git clone https://github.com/Aryan-20-04/mdrap.git
 cd mdrap
-pip install .
-
-# Verify installation & active acceleration tier
-python cli.py doctor
-```
-</details>
-
-<details>
-<summary><b>Windows (PowerShell)</b></summary>
-
-```powershell
-git clone https://github.com/Aryan-20-04/mdrap.git
-cd mdrap
-pip install .
-
-# Run diagnostics
-python cli.py doctor
+pip install -e ".[all]"
+mdrap doctor
 ```
 </details>
 
@@ -165,20 +156,22 @@ docker run --rm -it -p 8000:8000 mdrap:latest mdrap doctor
 
 ## Performance Benchmarks (v6.0.8)
 
-All figures are measured on committed benchmark hardware (12-core host, Windows 11 Enterprise AMD64 / Ubuntu 22.04 LTS parity) and trace directly to reproducible runs in `benchmarks/`.
-
-| Stage / Tier | Scope / Conditions | p50 Latency | p99 Latency | Throughput (EPS) | Reproduce Command |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Isolated Native C Kernel** | Peak tick evaluation & SBE decode (`fastpath.c`) | 22.9 ns | 22.9 ns | **43,673,843** | `python benchmarks/bench_scale.py` |
-| **Native C Fastpath Pipeline** | Integrated Normalization + 15 Rules + Reconcile | 47.2 µs | 84.9 µs | **11,918.5** | `python cli.py benchmark --events 10000` |
-| **Pure Python Fallback Parity** | In-memory normalization, 15 rules, dedup | 80.6 µs | 377.2 µs | **5,635.4** | `python cli.py benchmark --events 10000` |
-| **Shared Memory IPC Fanout** | 10 subscribers, zero-copy seqlock handoff | 1.10 µs | 2.20 µs | **624,648** | `python benchmarks/run_honest_benchmarks.py` |
-| **Stateful E2E Pipeline** | Ingestion → Validation → Reconciler → WAL | 41.00 µs | 110.00 µs | **21,850** | `python benchmarks/run_v53_unified_benchmark.py` |
-| **Disk Durability (Grouped)** | SQLite WAL, `fsync="grouped_by_time"` (batch 200) | 6.82 ms | 6.91 ms | **29,654** | `python benchmarks/run_honest_benchmarks.py` |
-| **Disk Durability (Always)** | SQLite WAL, `fsync="always"` (batch 100) | 4.60 ms | 4.84 ms | **21,615** | `python benchmarks/run_honest_benchmarks.py` |
-
 > [!NOTE]
-> **Understanding Throughput Tiers**: MDRAP's native C kernel operates at **>43M EPS** (sub-25ns) when performing isolated in-memory rule validation. In Python, single-event step latency validates at **13.9 µs** p50; the integrated native C fastpath FFI processes **11.9k EPS** (47.2 µs p50, 84.9 µs p99), representing a **2.1x** speedup over the pure-Python fallback (5.6k EPS). Persisting every event durably to disk via synchronous SQLite WAL fsync achieves **21k–30k EPS**.
+> **Windows-only baseline**: All measurements below were captured on a single committed Windows host (`Windows-11-10.0.26200-SP0`, `AMD64`, 12 cores, CPython `3.13.1`, `seed=42`). **Linux and macOS benchmarks are pending CI**; never generalize isolated engine throughput to full durable end-to-end throughput.
+
+| Stage / Tier | Host OS | Scope Tag | p50 Latency | p99 Latency | Throughput (EPS) | Reproduce Command |
+| :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **Native C Fastpath (`FastQualityEngine`)** | Windows 11 AMD64 *(Windows-only baseline)* | `quality-engine-only` (in-memory 15-rule validation; no ingest/WAL/SQLite) | 1.90 µs | 4.50 µs | **444,569.0** | `python benchmarks/run_benchmarks.py --events 10000 --seed 42` |
+| **Pure-Python Quality Fallback (`force_pure=True`)** | Windows 11 AMD64 *(Windows-only baseline)* | `quality-engine-only` (in-memory pure-Python fallback) | 6.20 µs | 28.60 µs | **107,459.0** | `python benchmarks/run_benchmarks.py --events 10000 --seed 42` |
+| **Pure-Python State Fold (`Engine.step`)** | Windows 11 AMD64 *(Windows-only baseline)* | `engine-fold-only` (in-memory `Engine.step`, no WAL/SQLite) | 34.90 µs | 121.60 µs | **18,863.9** | `python benchmarks/run_benchmarks.py --events 10000 --seed 42` |
+| **IngestLog WAL Append (`grouped_by_time`)** | Windows 11 AMD64 *(Windows-only baseline)* | `wal-append-only` (CRC-32 binary WAL) | — | — | **34,668.4** | `python benchmarks/run_benchmarks.py --events 10000 --seed 42` |
+| **IngestLog WAL Crash Recovery** | Windows 11 AMD64 *(Windows-only baseline)* | `wal-recovery-only` | — | — | **71,048.3** | `python benchmarks/run_benchmarks.py --events 10000 --seed 42` |
+| **SQLite Projection (`batch_size=500`)** | Windows 11 AMD64 *(Windows-only baseline)* | `sqlite-projection-only` | — | — | **55,610.8** | `python benchmarks/run_benchmarks.py --events 10000 --seed 42` |
+| **Full Stateful E2E Engine** | Windows 11 AMD64 *(Windows-only baseline)* | `full E2E: Engine + WAL + SQLite` | — | — | **9,051.9** | `python benchmarks/run_benchmarks.py --events 10000 --seed 42` |
+| **Isolated Native C Kernel (`fastpath.c`)** | Windows 11 AMD64 *(Windows-only baseline)* | `isolated-c-kernel` (pre-allocated C tick loop, `benchmarks/stage_breakdown.json`) | 22.9 ns | 22.9 ns | **43,673,843** | `python benchmarks/bench_scale.py` |
+| **Shared Memory IPC Fanout (SHM v3)** | Windows 11 AMD64 *(Windows-only baseline)* | `shm-fanout-only` (10 subscribers, `benchmarks/results/honest_benchmarks.json`) | 1.10 µs | 2.20 µs | **624,648** | `python benchmarks/run_honest_benchmarks.py` |
+
+See [Performance & Per-OS Benchmarks](docs/benchmarks.md) for the complete artifact mapping (`benchmarks/results/windows/core_benchmarks.json`), v5.3 reconciliation, and reproduction instructions. In archived Windows-only single-event runs ([`benchmarks/results/honest_benchmarks.json`](benchmarks/results/honest_benchmarks.json)), `Engine.step()` p50 latency is **13.9 µs** and 10-client fanout is **624,648 EPS**, while pre-allocated native kernel microbenchmarks ([`benchmarks/stage_breakdown.json`](benchmarks/stage_breakdown.json)) reach **43,673,843 EPS** (`isolated-c-kernel`).
 
 ---
 
@@ -189,16 +182,16 @@ All figures are measured on committed benchmark hardware (12-core host, Windows 
 
 | Feature | Status | Docs | Test File |
 | :--- | :--- | :--- | :--- |
-| **Deterministic Quality Engine (15 Rules)** | **Stable** | [Quality Rules](docs/reference/rules.md) | `tests/test_adapters_and_rules.py` (1,500+ core test suite passed cleanly) |
+| **Deterministic Quality Engine (15 Rules)** | **Stable** | [Quality Rules](docs/reference/rules.md) | `tests/test_adapters_and_rules.py` (1,600+ core test suite passed cleanly) |
 | **Native C Fastpath Kernel** | **Stable** | [Benchmarks](docs/benchmarks.md) | `tests/test_fastpath.py` (100% pure Python fallback parity) |
 | **Live Venue Ingestion (5 Feeds)** | **Stable** | [Operations](docs/operations.md) | `tests/test_ws_live_market_data.py` |
 | **Append-Only IngestLog WAL (CRC-32C)** | **Stable** | [Event Schema](docs/reference/event-schema.md) | `tests/test_wal_format_v2.py` |
-| **Single-Node Canonical Engine API** | **Stable** | [API Reference](docs/api.md) | `tests/test_engine.py` |
+| **Single-Node Canonical Engine API** | **Stable** | [API Reference](docs/api.md) | `tests/test_engine_deterministic.py` |
 | **Cryptographic Merkle Audit Verification** | **Stable** | [Audit Log Format](docs/audit-log-format.md) | `tests/test_audit_remediation.py` |
 | **FastAPI REST & WebSocket Server** | **Stable** | [API Reference](docs/reference/api.md) | `tests/test_api_endpoints.py` |
 | **Shared Memory SPMC Ring Buffer (SHM v3)**| **Stable** | [Architecture](docs/architecture.md) | `tests/test_shm_decoupled.py` |
 | **ITCH & SBE Wire Protocol Dissectors** | **Stable** | [Feed Adapters](docs/extending/feed-adapter.md) | `tests/test_sbe.py` |
-| **SQLite WAL Persistence & Replay** | **Stable** | [Event Schema](docs/reference/event-schema.md) | `tests/test_storage.py` |
+| **SQLite WAL Persistence & Replay** | **Stable** | [Event Schema](docs/reference/event-schema.md) | `tests/test_historical_storage.py` |
 
 </details>
 
@@ -220,7 +213,7 @@ All figures are measured on committed benchmark hardware (12-core host, Windows 
 
 - **Governance Invariant**: Permanent **NO DEPLOYMENT** status. MDRAP is strictly a read-only market data infrastructure and sidecar platform. It contains zero live order execution pathways, real-money trading connections, or automated strategy triggers.
 - **Scope Boundary**: MDRAP is a single-node middleware sidecar. It does not provide proprietary feed licenses (bring your own API keys) and does not execute broker orders.
-- **Edition Boundaries**: The core platform (`mdrap-core`) is 100% MIT-licensed with zero mandatory external dependencies.
+- **Edition Boundaries**: The core platform (`mdrap`) is 100% MIT-licensed with zero mandatory external dependencies.
 - **Feed Runtime**: Registration exposes metadata only. There is no supervisor that owns adapter lifecycle or background process spawning.
 - **Backpressure**: When downstream consumers cannot keep up with high-frequency streams, oldest frames are evicted in bounded ring buffers to prioritize real-time low latency while updating drop counters.
 - **Compliance Tooling**: Emits audit trails that can support SEC Rule 613 (CAT) or MiFID II RTS 25 compliance workflows, but software execution does not by itself confer legal certification.
@@ -243,7 +236,7 @@ mdrap/
 │   ├── bbo.py              # Consolidated NBBO and micro-price tracking
 │   ├── depth.py            # Level-2 aggregated order book depth ladder
 │   └── security.py         # SHA-256 Merkle audit trail and API key hashing
-├── tests/                  # 1,500+ automated unit & integration test suites
+├── tests/                  # 1,600+ automated unit & integration test suites
 ├── benchmarks/             # Reproducible latency and throughput harnesses
 ├── docs/                   # Architectural guides, API specs, and runbooks
 ├── audit/                  # Independent engineering audit & certification logs
@@ -256,11 +249,11 @@ mdrap/
 
 ## Documentation Index
 
-- **Getting Started**: [Quickstart Guide](docs/quickstart.md) · [Concepts & Data Model](docs/concepts.md) · [Installation Guide](docs/installation.md)
+- **Getting Started**: [User Guide](docs/USER_GUIDE.md) · [Quickstart Guide](docs/quickstart.md) · [Installation Guide](docs/installation.md) · [Observer Sidecar](external_sidecar/mdrap_observer/README.md)
 - **Architecture & Design**: [Architecture Overview](docs/architecture.md) · [Architecture Map](docs/map.md) · [Security Model](docs/security.md)
-- **Technical Reference**: [CLI Reference](docs/cli-reference.md) · [REST & WebSocket API](docs/api.md) · [Configuration Catalog](docs/configuration.md) · [Quality Rules Catalog](docs/quality-rules.md)
-- **Operations & Runbooks**: [Operations Guide](docs/operations.md) · [Disaster Recovery Runbook](docs/disaster_recovery_runbook.md) · [Backup & Restore](docs/backup-restore.md) · [Chaos Drills](docs/chaos-drills.md)
-- **Historical Evidence**: [Project History](history.md) · [Changelog](CHANGELOG.md) · [Audit Directory](audit/)
+- **Technical Reference**: [CLI Reference](docs/cli-reference.md) · [Python SDK Guide](docs/SDK_GUIDE.md) · [REST & WebSocket API](docs/reference/api.md) · [Quality Rules Catalog](docs/reference/rules.md) · [Feed Adapters](docs/extending/feed-adapter.md)
+- **Operations & Runbooks**: [Operations Guide](docs/guides/operations.md) · [Disaster Recovery Runbook](docs/disaster_recovery_runbook.md) · [Backup & Restore](docs/backup-restore.md) · [Chaos Drills](docs/chaos-drills.md)
+- **Internal Engineering**: [Release History](history.md) · [Changelog](CHANGELOG.md) · [Status & Claims](docs/status.md) · [Audit Directory](audit/)
 
 ---
 

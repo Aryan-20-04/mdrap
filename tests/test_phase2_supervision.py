@@ -314,8 +314,8 @@ def test_supervisor_deterministic_state_waiting():
     )
 
 
-def test_supervisor_shutdown_during_restart_delay():
-    """Verify shutting down supervisor while worker is in RESTARTING backoff does not deadlock."""
+def _run_supervisor_shutdown_during_restart_delay() -> float:
+    """Shut down supervisor during RESTARTING backoff, assert STOPPED transition, and return stop duration."""
 
     def crash_worker(stop_event: threading.Event):
         raise RuntimeError("Crash immediately")
@@ -326,12 +326,11 @@ def test_supervisor_shutdown_during_restart_delay():
             name="delayed_restart",
             target=crash_worker,
             max_retries=5,
-            restart_delay_base_s=1.0,  # Long delay
+            restart_delay_base_s=1.0,
         )
     )
     supervisor.start()
 
-    # Wait until supervisor detects crash and enters RESTARTING
     assert (
         supervisor.wait_for_worker_state(
             "delayed_restart", WorkerState.RESTARTING, timeout_s=2.0
@@ -339,13 +338,26 @@ def test_supervisor_shutdown_during_restart_delay():
         is True
     )
 
-    # Immediate shutdown during restart timer
     t0 = time.time()
     supervisor.stop(timeout_s=2.0)
-    assert (time.time() - t0) < 1.0
+    elapsed_s = time.time() - t0
     assert (
         supervisor.wait_for_worker_state(
             "delayed_restart", WorkerState.STOPPED, timeout_s=1.0
         )
         is True
     )
+    return elapsed_s
+
+
+def test_supervisor_shutdown_during_restart_delay():
+    """Verify shutting down supervisor while worker is in RESTARTING backoff reaches STOPPED cleanly."""
+    elapsed_s = _run_supervisor_shutdown_during_restart_delay()
+    assert elapsed_s >= 0.0
+
+
+@pytest.mark.timing
+def test_supervisor_shutdown_during_restart_delay_timing():
+    """Verify shutdown during 1.0s restart backoff completes in under 1.0s."""
+    elapsed_s = _run_supervisor_shutdown_during_restart_delay()
+    assert elapsed_s < 1.0

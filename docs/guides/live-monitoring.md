@@ -74,6 +74,23 @@ Connect a WebSocket client to `ws://127.0.0.1:8000/v1/events/stream` with the he
 Monitored Feeds: ['FEEDX', 'FEEDY', 'FEEDZ']
 ```
 
+## Crypto WS L1/L2 Onboarding Preset
+
+Evaluate multi-venue crypto WebSocket L1/L2 (`bookTicker`, `depth5`, `trade`) normalization and quality monitoring using the built-in `crypto-ws` preset:
+
+```bash
+# 1. Generate a crypto-tuned mdrap.toml configuration
+mdrap init --preset crypto-ws --force
+
+# 2. Stream offline mock L1/L2 crypto WS frames into SQLite WAL
+mdrap live BTC/USD --feed crypto --mock-feed --limit 20 --db ./data/crypto_demo.db
+
+# 3. Export validated canonical ticks to JSON or CSV
+mdrap export --db ./data/crypto_demo.db --format json --output ./data/crypto_canonical.json
+```
+
+For production Prometheus & Grafana monitoring, import [`deploy/grafana/mdrap-dashboard.json`](../../deploy/grafana/mdrap-dashboard.json) and scrape `/metrics` on your running `mdrap serve` instance.
+
 ## Troubleshooting
 - **Connection Refused**: Verify that the daemon or API server is running on the expected host/port. Test connectivity using `curl http://127.0.0.1:8000/v1/health` or `telnet 127.0.0.1 9988`.
 - **401 Unauthorized**: Ensure the `Authorization: Bearer <token>` header matches an active token generated under the current `MDRAP_API_KEY_SALT`.

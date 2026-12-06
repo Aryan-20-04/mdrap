@@ -15,6 +15,7 @@ from .core import cmd_test_all
 from .core import cmd_simulate
 from .core import cmd_core
 from .core import cmd_demo
+from .core import cmd_quickstart
 from .security import cmd_security
 from .security import cmd_keys
 from .security import cmd_audit
@@ -125,38 +126,29 @@ class MDRAPArgumentParser(argparse.ArgumentParser):
             console.print(
                 f"  [yellow]Unexpected argument(s):[/yellow] [bold red]{unrec}[/bold red]"
             )
-            if prog_name in ("edgar", "research"):
+            subcmd = sys.argv[1].lstrip("/").lower() if len(sys.argv) > 1 else ""
+            if "MNEMONIC_MAP" in globals():
+                subcmd = globals()["MNEMONIC_MAP"].get(subcmd, subcmd)
+            hint_target = subcmd or prog_name
+            if prog_name in ("quickstart", "qs") or hint_target in ("quickstart", "qs"):
                 console.print(
-                    "  [dim]Supported actions:[/dim] [cyan]events, filings, insiders, profile, facts[/cyan]"
+                    "  [dim]Correct syntax:[/dim] [green]mdrap quickstart [--json] [--wal-dir PATH][/green]"
                 )
+            elif prog_name in ("doctor", "doc") or hint_target in ("doctor", "doc"):
                 console.print(
-                    "  [dim]Correct syntax:[/dim] [green]mdrap edgar filings <TICKER> -l 5[/green]  or  [green]mdrap edgar <TICKER>[/green]"
+                    "  [dim]Correct syntax:[/dim] [green]mdrap doctor [--json] [--db PATH][/green]"
                 )
-            elif prog_name in ("options", "opt"):
+            elif prog_name in ("live", "stream") or hint_target in ("live", "stream"):
                 console.print(
-                    "  [dim]Supported actions:[/dim] [cyan]price, chain[/cyan]"
+                    "  [dim]Correct syntax:[/dim] [green]mdrap live BTC/USD --limit 20[/green]"
                 )
+            elif prog_name in ("depth", "l2", "book") or hint_target in (
+                "depth",
+                "l2",
+                "book",
+            ):
                 console.print(
-                    "  [dim]Correct syntax:[/dim] [green]mdrap options price -u AAPL -s 150 -k 150 -e 30[/green]"
-                )
-            elif prog_name in ("backtest", "bt"):
-                console.print(
-                    "  [dim]Correct syntax:[/dim] [green]mdrap backtest -s whale_momentum -i AAPL[/green]"
-                )
-            elif prog_name in ("depth", "l2", "book"):
-                console.print(
-                    "  [dim]Correct syntax:[/dim] [green]mdrap depth <SYMBOL>[/green]  (e.g. mdrap depth AAPL)"
-                )
-            elif prog_name in ("flow", "cvd"):
-                console.print(
-                    "  [dim]Correct syntax:[/dim] [green]mdrap flow <SYMBOL>[/green]  (e.g. mdrap flow AAPL)"
-                )
-            elif prog_name in ("news", "sentiment"):
-                console.print(
-                    "  [dim]Supported actions:[/dim] [cyan]latest, analyze, summary, fetch[/cyan]"
-                )
-                console.print(
-                    '  [dim]Correct syntax:[/dim] [green]mdrap news latest -s <TICKER>[/green]  or  [green]mdrap news <TICKER>[/green]  or  [green]mdrap news analyze "<TEXT>"[/green]'
+                    "  [dim]Correct syntax:[/dim] [green]mdrap depth <SYMBOL>[/green]  (e.g. mdrap depth BTC/USD)"
                 )
 
         # 3. Print concise usage, suppressing the giant multi-command wall
@@ -397,6 +389,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--force",
         action="store_true",
         help="Overwrite existing configuration file",
+    )
+    p_init.add_argument(
+        "--preset",
+        choices=["default", "crypto-ws"],
+        default="default",
+        help="Preset configuration template (default or crypto-ws L1/L2 preset)",
     )
 
     # Phase 3: Capture
@@ -2042,12 +2040,30 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     # Phase 14: Demo
-    _sub(
+    p_demo = _sub(
         "demo",
         cmd_demo,
-        "Execute bundled 50k-event run and open live desk navigator",
+        "Run unified <10s reliability demo (ingest, quarantine, Merkle proof, WAL recovery, replay, exports)",
         ["dm"],
         db=True,
+    )
+    p_demo.add_argument(
+        "-o",
+        "--output-dir",
+        default="demo/output",
+        help="Directory for demo database, JSON/CSV exports, evidence, and postmortem report",
+    )
+
+    p_qs = _sub(
+        "quickstart",
+        cmd_quickstart,
+        "Run bundled 100-tick sample dataset end-to-end (<5s)",
+        ["qs"],
+    )
+    p_qs.add_argument(
+        "--wal-dir",
+        default=None,
+        help="Optional persistent directory for sample WAL output",
     )
 
     # Phase 17: Standalone Native Core (T1 Hot Path)
@@ -2332,34 +2348,6 @@ MNEMONIC_MAP = {
     "ships": "vessel",
     "ais": "vessel",
     "cargo": "vessel",
-    # Quantitative Research & Trading Additions (Gaps 1-12)
-    "backtest": "backtest",
-    "bt": "backtest",
-    "risk": "risk",
-    "var": "risk",
-    "cvar": "risk",
-    "bars": "bars",
-    "bardb": "bars",
-    "options": "options",
-    "opt": "options",
-    "greeks": "options",
-    "news": "news",
-    "sentiment": "news",
-    "alert": "alert",
-    "alerts": "alert",
-    "watchlist": "watchlist",
-    "wl": "watchlist",
-    "portfolio": "portfolio",
-    "port": "portfolio",
-    "pnl": "portfolio",
-    "corpact": "corpact",
-    "splits": "corpact",
-    "dividends": "corpact",
-    "features": "features",
-    "feat": "features",
-    "schedule": "schedule",
-    "sched": "schedule",
-    "cron": "schedule",
     "retention": "retention",
     "compact": "retention",
     "prune": "retention",
@@ -2367,9 +2355,6 @@ MNEMONIC_MAP = {
     "regulatory": "report",
     "13f": "report",
     "rts28": "report",
-    "markets": "markets",
-    "venues": "markets",
-    "world": "markets",
     "desk": "desk",
     "navigator": "desk",
     "nav": "desk",
@@ -2388,6 +2373,8 @@ MNEMONIC_MAP = {
     "ingestlog": "wal",
     "checkpoint": "checkpoint",
     "ckpt": "checkpoint",
+    "quickstart": "quickstart",
+    "qs": "quickstart",
 }
 
 QUICK_ACTIONS = {
@@ -2458,24 +2445,13 @@ ALL_CANONICAL_COMMANDS = [
     "itch",
     "edgar",
     "vessel",
-    "backtest",
-    "risk",
-    "bars",
-    "options",
-    "news",
-    "alert",
-    "watchlist",
-    "portfolio",
-    "corpact",
-    "features",
-    "schedule",
     "retention",
     "report",
-    "markets",
     "desk",
     "config",
     "core",
     "doctor",
+    "quickstart",
     "deadletter",
     "plugins",
     "demo",

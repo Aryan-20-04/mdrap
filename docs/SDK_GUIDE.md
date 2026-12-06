@@ -114,3 +114,28 @@ ticks = engine.query("BTCUSDT", limit=1000)
 print(f"Retrieved {len(ticks)} validated canonical ticks")
 engine.close()
 ```
+
+---
+
+## 5. REST & WebSocket Client (`MDRAPClient`)
+
+When connecting to the optional FastAPI server (`mdrap serve`), use `MDRAPClient` (stdlib `urllib.request`, zero external dependencies for REST queries):
+
+```python
+import os
+from mdrap.client import MDRAPClient
+
+api_key = os.environ["MDRAP_API_KEY"]
+
+with MDRAPClient(base_url="http://127.0.0.1:8000", api_key=api_key) as client:
+    health = client.health()
+    print(f"Status: {health['status']} | Registered feeds: {health['active_feeds_count']}")
+
+    events = client.query_events(instrument_id="AAPL", limit=10)
+    bbo = client.get_bbo("BTC/USD")
+    quarantine = client.query_quarantine(limit=25)
+    audit = client.verify_audit()
+    print(f"Merkle chain: {audit['message']}")
+```
+
+For real-time WebSocket subscriptions over `StreamClient` or `/v1/events/stream`, authenticate via HTTP headers (`Authorization: Bearer <token>` or `X-API-Key: <token>`) or WebSocket first-frame auth; query-string `?token=` authentication is rejected.

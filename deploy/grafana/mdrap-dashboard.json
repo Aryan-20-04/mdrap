@@ -1,0 +1,162 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+        "enable": true,
+        "hide": true,
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "MDRAP Single-Node Market Data Reliability & Acceleration Platform Telemetry Dashboard",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "id": 1,
+      "title": "Events Processed Total",
+      "type": "stat",
+      "targets": [
+        { "expr": "mdrap_events_processed_total", "legendFormat": "Processed", "refId": "A" }
+      ]
+    },
+    {
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "id": 2,
+      "title": "Unrecoverable Drops Total",
+      "type": "stat",
+      "targets": [
+        { "expr": "mdrap_events_dropped_total", "legendFormat": "Dropped", "refId": "A" }
+      ]
+    },
+    {
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "id": 3,
+      "title": "Quarantine Rate",
+      "type": "gauge",
+      "targets": [
+        { "expr": "mdrap_quarantine_rate", "legendFormat": "Quarantine Ratio", "refId": "A" }
+      ]
+    },
+    {
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "id": 4,
+      "title": "Merkle Audit Status (1=VALID)",
+      "type": "stat",
+      "targets": [
+        { "expr": "mdrap_audit_verified_status", "legendFormat": "Audit Status", "refId": "A" }
+      ]
+    },
+    {
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "id": 5,
+      "title": "Quality Classification Breakdown (VALID / SUSPICIOUS / INVALID)",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "rate(mdrap_events_quality_total[1m])",
+          "legendFormat": "{{status}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "id": 6,
+      "title": "Feed Source Health & Cross-Feed Disagreements",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "mdrap_feed_status",
+          "legendFormat": "Feed {{source}}",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(mdrap_cross_feed_disagreements_total[1m])",
+          "legendFormat": "Disagreements/s",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "gridPos": { "h": 7, "w": 8, "x": 0, "y": 12 },
+      "id": 7,
+      "title": "Native C Fastpath & Fallback Telemetry",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "mdrap_fastpath_native_active",
+          "legendFormat": "Native C Active",
+          "refId": "A"
+        },
+        {
+          "expr": "mdrap_fastpath_fallbacks_total",
+          "legendFormat": "Fallbacks Total",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "gridPos": { "h": 7, "w": 8, "x": 8, "y": 12 },
+      "id": 8,
+      "title": "Alert Delivery & Kafka Sink Health",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "mdrap_alert_delivery_total",
+          "legendFormat": "Alert {{status}}",
+          "refId": "A"
+        },
+        {
+          "expr": "mdrap_kafka_sink_lag_events",
+          "legendFormat": "Kafka Lag",
+          "refId": "B"
+        },
+        {
+          "expr": "mdrap_kafka_sink_dropped_total",
+          "legendFormat": "Kafka Dropped",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "gridPos": { "h": 7, "w": 8, "x": 16, "y": 12 },
+      "id": 9,
+      "title": "Storage Conflicts & API Error Rate",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "mdrap_storage_conflicts_total",
+          "legendFormat": "Storage Conflicts",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(mdrap_api_errors_total[1m])",
+          "legendFormat": "{{method}} {{endpoint}}",
+          "refId": "B"
+        },
+        {
+          "expr": "mdrap_api_latency_seconds_avg",
+          "legendFormat": "Avg API Latency (s)",
+          "refId": "C"
+        }
+      ]
+    }
+  ],
+  "refresh": "5s",
+  "schemaVersion": 38,
+  "tags": ["mdrap", "market-data", "reliability"],
+  "templating": { "list": [] },
+  "time": { "from": "now-15m", "to": "now" },
+  "timezone": "browser",
+  "title": "MDRAP Market Data Reliability Overview",
+  "uid": "mdrap-reliability-v1",
+  "version": 1
+}

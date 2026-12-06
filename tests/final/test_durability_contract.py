@@ -23,17 +23,21 @@ Durability Contracts Enforced:
 
 from __future__ import annotations
 
+import errno
 import glob
 import os
 import shutil
 import struct
+import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import pytest
 from unittest.mock import patch
 
-from mdrap import Engine, EngineConfig, RawEvent, QualityStatus
+from mdrap import Engine, EngineConfig, RawEvent, QualityStatus, _durability
 from mdrap.ingestlog import IngestLog, IngestLogPoisonedError
+from tests.helpers.faults import intercept_fsync
 
 
 def _make_event(
@@ -196,13 +200,51 @@ def test_fsync_io_failure_does_not_produce_false_durable_ack(tmp_path):
     cfg = EngineConfig(wal_dir=wal_dir, fsync_policy="always")
     engine = Engine.open(wal_dir, config=cfg)
 
-    with patch("os.fsync", side_effect=OSError(5, "Input/output error")):
+    with intercept_fsync(OSError(5, "Input/output error")):
         with pytest.raises(OSError, match="Input/output error"):
             engine.submit(_make_event(0))
 
     # Invariant: offset was NOT acknowledged as durable
     assert engine.synced_offset == -1
     engine.close()
+
+
+def test_darwin_fullfsync_io_failure_propagates_to_engine_and_batch(tmp_path):
+    """Simulate darwin F_FULLFSYNC failure without mocking fsync_fd; verify OSError propagates."""
+    engine_wal = str(tmp_path / "wal_darwin_engine")
+    batch_wal = str(tmp_path / "wal_darwin_batch")
+    cfg = EngineConfig(wal_dir=engine_wal, fsync_policy="always")
+    engine = Engine.open(engine_wal, config=cfg)
+    log = IngestLog(batch_wal, fsync_policy="always")
+    log.append(_make_event(0))
+
+    fullfsync_calls = 0
+
+    def _failing_fcntl(fd: int, op: int) -> None:
+        nonlocal fullfsync_calls
+        if op == 51:
+            fullfsync_calls += 1
+        raise OSError(errno.EIO, "Simulated darwin F_FULLFSYNC I/O error")
+
+    fake_fcntl = SimpleNamespace(F_FULLFSYNC=51, fcntl=_failing_fcntl)
+    try:
+        with (
+            patch.object(sys, "platform", "darwin"),
+            patch.object(_durability, "fcntl", fake_fcntl),
+        ):
+            with pytest.raises(OSError, match="F_FULLFSYNC"):
+                engine.submit(_make_event(1))
+            assert engine.synced_offset == -1
+
+            with pytest.raises(OSError, match="F_FULLFSYNC"):
+                log.append_batch([_make_event(2), _make_event(3)])
+            assert log.next_offset == 1
+
+        assert fullfsync_calls >= 2
+        assert len(list(log.iter_from(0))) == 1
+    finally:
+        engine.close()
+        log.close()
 
 
 def test_restart_after_torn_header_and_payload_recovery(tmp_path):

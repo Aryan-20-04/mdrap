@@ -17,6 +17,7 @@ import math
 import os
 import sys
 import threading
+import warnings
 from typing import Any
 
 from .models import CanonicalEvent, EventType, QualityStatus, Reason
@@ -26,12 +27,23 @@ __stability__ = "stable"
 
 logger = logging.getLogger("mdrap.fastpath")
 
+
+def _is_fastpath_disabled() -> bool:
+    return os.environ.get("MDRAP_DISABLE_FASTPATH", "").lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
 # Phase 3: Native C-API Extension Module
 _C_EXT = None
-try:
-    from . import _fastpath_c as _C_EXT
-except ImportError:
-    _C_EXT = None
+if not _is_fastpath_disabled():
+    try:
+        from . import _fastpath_c as _C_EXT
+    except ImportError:
+        _C_EXT = None
 
 # Pre-imported user rule evaluation hook to eliminate per-tick import overhead
 try:
@@ -215,12 +227,7 @@ class _CFastReplayRecord(ctypes.Structure):
 
 
 def _load_native_lib():
-    if os.environ.get("MDRAP_DISABLE_FASTPATH", "").lower() in (
-        "1",
-        "true",
-        "yes",
-        "on",
-    ):
+    if _is_fastpath_disabled():
         return None
     src_dir = os.path.dirname(os.path.abspath(__file__))
     candidates = []
@@ -856,9 +863,7 @@ def _load_native_lib():
 
             return lib
         except Exception as e:
-            print(
-                f"[fastpath] Warning: Failed to load {dll_path}: {e}", file=sys.stderr
-            )
+            logger.warning("[fastpath] Failed to load %s: %s", dll_path, e)
             return None
     return None
 
@@ -870,6 +875,16 @@ if _NATIVE_LIB is not None:
     if hasattr(_NATIVE_LIB, "fastpath_get_compiled_max_instruments"):
         COMPILED_MAX_INSTRUMENTS = _NATIVE_LIB.fastpath_get_compiled_max_instruments()
 HAS_FASTPATH: bool = bool(_NATIVE_LIB is not None)
+FALLBACK_REASON: str | None = None
+if not HAS_FASTPATH and _C_EXT is None:
+    if _is_fastpath_disabled():
+        FALLBACK_REASON = "MDRAP_DISABLE_FASTPATH is set"
+    else:
+        FALLBACK_REASON = (
+            "Native C fastpath extension unavailable; using pure-Python fallback. "
+            "Install a prebuilt native wheel, run `mdrap doctor`, or compile via `python build_fastpath.py`."
+        )
+        warnings.warn(FALLBACK_REASON, UserWarning, stacklevel=2)
 _FAST_EVAL = _NATIVE_LIB.fastpath_eval_fast if _NATIVE_LIB else None
 _ENGINE_FAST_EVAL = (
     _NATIVE_LIB.fastpath_engine_eval_fast
@@ -890,11 +905,51 @@ FE_HAS_BID = 0x04
 FE_HAS_ASK = 0x08
 FE_HAS_BID_SZ = 0x10
 FE_HAS_ASK_SZ = 0x20
+FE_VENUE_SHIFT = 28
+_VENUE_CODES = {"XNSE": 1, "XETR": 2, "XTKS": 3, "TSE": 3}
+
+
+def _encode_present_mask(ev: CanonicalEvent) -> int:
+    """Encode field presence flags and venue corridor code into the 32-bit mask."""
+    pm = FE_MASK_VALID
+    if ev.price is not None:
+        pm |= FE_HAS_PRICE
+    if ev.quantity is not None:
+        pm |= FE_HAS_QTY
+    if ev.bid_price is not None:
+        pm |= FE_HAS_BID
+    if ev.ask_price is not None:
+        pm |= FE_HAS_ASK
+    if ev.bid_size is not None:
+        pm |= FE_HAS_BID_SZ
+    if ev.ask_size is not None:
+        pm |= FE_HAS_ASK_SZ
+    if ev.venue:
+        pm |= (_VENUE_CODES.get(ev.venue, 0) & 0x7) << FE_VENUE_SHIFT
+    return pm
 
 
 def is_available() -> bool:
     """Return True if the native C accelerator library is loaded and operational."""
     return _C_EXT is not None or _NATIVE_LIB is not None
+
+
+def _resolve_sbe_results_buffer(count: int, out: Any | None) -> Any:
+    """Validate and return caller-supplied `_CFastResult` array or allocate a new one."""
+    if count < 0:
+        raise ValueError(f"count must be non-negative, got {count}")
+    if out is None:
+        return (_CFastResult * count)()
+    if (
+        not isinstance(out, ctypes.Array)
+        or getattr(out, "_type_", None) is not _CFastResult
+    ):
+        raise TypeError("out must be a ctypes Array of _CFastResult elements")
+    if len(out) < count:
+        raise ValueError(
+            f"out buffer capacity {len(out)} is smaller than count {count}"
+        )
+    return out
 
 
 class FastQualityEngine:
@@ -1227,19 +1282,7 @@ class FastQualityEngine:
             self.reason_counts = self._fallback_engine.reason_counts
             return res
 
-        pm = FE_MASK_VALID
-        if event.price is not None:
-            pm |= FE_HAS_PRICE
-        if event.quantity is not None:
-            pm |= FE_HAS_QTY
-        if event.bid_price is not None:
-            pm |= FE_HAS_BID
-        if event.ask_price is not None:
-            pm |= FE_HAS_ASK
-        if event.bid_size is not None:
-            pm |= FE_HAS_BID_SZ
-        if event.ask_size is not None:
-            pm |= FE_HAS_ASK_SZ
+        pm = _encode_present_mask(event)
 
         c_price = event.price if event.price is not None else _NAN
         c_qty = event.quantity if event.quantity is not None else _NAN
@@ -1485,19 +1528,7 @@ class FastQualityEngine:
             c_ev = c_events[idx]
             c_ev.source_id = s_id
             c_ev.instrument_id = i_id
-            pm = FE_MASK_VALID
-            if ev.price is not None:
-                pm |= FE_HAS_PRICE
-            if ev.quantity is not None:
-                pm |= FE_HAS_QTY
-            if ev.bid_price is not None:
-                pm |= FE_HAS_BID
-            if ev.ask_price is not None:
-                pm |= FE_HAS_ASK
-            if ev.bid_size is not None:
-                pm |= FE_HAS_BID_SZ
-            if ev.ask_size is not None:
-                pm |= FE_HAS_ASK_SZ
+            pm = _encode_present_mask(ev)
 
             c_ev.event_type = (
                 1
@@ -1582,16 +1613,19 @@ class FastQualityEngine:
         count: int,
         shm_buffer: Any | None = None,
         shm_slot_count: int = 0,
-    ) -> tuple[int, list[_CFastResult]]:
+        out: Any | None = None,
+    ) -> tuple[int, Any]:
         """
         Validate a batch of 128-byte SBE frames directly in native C (GIL released).
         Optionally writes valid ticks directly into the zero-copy shared memory ring buffer.
-        Throughput: >50,000,000 events/sec.
+        Pass a preallocated `(_CFastResult * N)` array via `out` to reuse output memory and
+        avoid per-call buffer allocation overhead.
         """
+        results = _resolve_sbe_results_buffer(count, out)
+
         if not _NATIVE_LIB or not hasattr(_NATIVE_LIB, "fastpath_process_sbe_stream"):
             from .sbe import unpack_sbe_tick
 
-            results = (_CFastResult * count)()
             valid_count = 0
             seen_seqs: set[tuple[str, str, int]] = set()
             for i in range(count):
@@ -1600,11 +1634,13 @@ class FastQualityEngine:
                 res = results[i]
                 if len(frame) < 128:
                     res.status = 2
+                    res._reserved = 0
                     res.reason_mask = 1 << 0
                     continue
                 tick = unpack_sbe_tick(frame)
                 if tick is None:
                     res.status = 2
+                    res._reserved = 0
                     res.reason_mask = 1 << 0
                     continue
                 st = 0
@@ -1657,13 +1693,13 @@ class FastQualityEngine:
                     else:
                         seen_seqs.add(key)
                 res.status = st
+                res._reserved = 0
                 res.reason_mask = rm
                 if st == 0:
                     valid_count += 1
             return valid_count, results
 
         c_buf = (ctypes.c_uint8 * len(sbe_buffer)).from_buffer(sbe_buffer)
-        results = (_CFastResult * count)()
 
         shm_ptr = ctypes.c_void_p(ctypes.addressof(shm_buffer)) if shm_buffer else None
 
@@ -1679,7 +1715,8 @@ class FastQualityEngine:
     ) -> bytearray:
         """
         Generate a contiguous array of 128-byte SBE frames directly in native C memory.
-        Speed: >80,000,000 frames/sec (zero Python bytecode overhead).
+        End-to-end Python call throughput (including per-call bytearray allocation):
+        ~11.9M-12.7M frames/sec on Windows 11 baseline.
         """
         buf = bytearray(count * 128)
         if _NATIVE_LIB and hasattr(_NATIVE_LIB, "fastpath_sbe_generate_stream"):
@@ -2065,6 +2102,13 @@ def has_native_shm() -> bool:
     )
 
 
+def _shm_codecs():
+    """Lazily load shared SHM v3 source/symbol codecs without circular import."""
+    from .shm import decode_shm_source, encode_shm_source, encode_shm_symbol
+
+    return encode_shm_symbol, encode_shm_source, decode_shm_source
+
+
 def native_shm_read_slot(buf_ptr, slot_count: int, target_seq: int) -> dict | None:
     """Read an SHM slot using compiled native C acceleration in sub-30 nanoseconds."""
     if _C_EXT and hasattr(_C_EXT, "shm_read_slot_v3"):
@@ -2089,8 +2133,10 @@ def native_shm_read_slot(buf_ptr, slot_count: int, target_seq: int) -> dict | No
         )
         if res != 1:
             return None
-        sym = slot3.symbol.rstrip(b"\x00").decode("ascii", errors="replace")
-        src = slot3.source.rstrip(b"\x00").decode("ascii", errors="replace")
+        _, _, decode_src = _shm_codecs()
+        sym = slot3.symbol.split(b"\x00", 1)[0].decode("utf-8", errors="replace")
+        src_wire = slot3.source.split(b"\x00", 1)[0].decode("ascii", errors="replace")
+        src = decode_src(src_wire)
         status_map = {1: "VALID", 2: "SUSPICIOUS", 3: "INVALID"}
         px = slot3.price if (slot3.present & 0x01) else None
         sz = slot3.size if (slot3.present & 0x02) else None
@@ -2256,6 +2302,8 @@ def native_shm_write_tick(
                 )
                 == 1
             )
+        except ValueError:
+            raise
         except Exception as exc:
             logger.debug(
                 "[fastpath] C extension shm_write_tick_v3 failed: %s, falling back to ctypes",
@@ -2265,11 +2313,13 @@ def native_shm_write_tick(
     if not has_native_shm() or not hasattr(_NATIVE_LIB, "fastpath_shm_write_tick_v3"):
         return False
 
+    encode_sym, encode_src, _ = _shm_codecs()
+    sym_bytes = encode_sym(symbol)
+    encode_src(source)
+    canon_src_bytes = ("" if source is None else source).encode("ascii")
+
     raw_addr = get_buffer_address(buf_ptr)
     total_len = 128 + slot_count * 128
-
-    sym_bytes = (symbol or "").encode("ascii", errors="replace")[:16]
-    src_bytes = (source or "").encode("ascii", errors="replace")[:8]
 
     res = _NATIVE_LIB.fastpath_shm_write_tick_v3(
         ctypes.c_void_p(raw_addr),
@@ -2277,7 +2327,7 @@ def native_shm_write_tick(
         ctypes.c_uint32(slot_count),
         ctypes.c_uint64(seq),
         sym_bytes,
-        src_bytes,
+        canon_src_bytes,
         ctypes.c_double(price or 0.0),
         ctypes.c_double(size or 0.0),
         ctypes.c_double(bid or 0.0),
@@ -2292,6 +2342,14 @@ def native_shm_write_tick(
         ctypes.c_double(broadcast_ts or 0.0),
         ctypes.c_float(engine_us or 0.0),
     )
+    if res == -3:
+        raise ValueError(
+            f"SHM source {source!r} is invalid, uses reserved prefix '@MDRP', or exceeds 8-byte v3 limit"
+        )
+    if res == -4:
+        raise ValueError(
+            f"SHM symbol {symbol!r} is invalid UTF-8 or exceeds 16-byte v3 wire limit"
+        )
     return res == 1
 
 

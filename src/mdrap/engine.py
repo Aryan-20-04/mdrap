@@ -23,6 +23,7 @@ import time
 import warnings
 from typing import Any
 
+from ._durability import fsync_dir, fsync_fd
 from .clock import Clock, SystemClock
 from .models import (
     CanonicalEvent,
@@ -471,15 +472,7 @@ def _fsync_dir(dirpath: str) -> None:
     which must be fsynced on the parent directory file descriptor to survive power loss.
     On Windows (NT), directory entries are updated synchronously by the NTFS journal.
     """
-    if os.name != "nt":
-        try:
-            dir_fd = os.open(dirpath, os.O_RDONLY)
-            try:
-                os.fsync(dir_fd)
-            finally:
-                os.close(dir_fd)
-        except Exception:
-            pass
+    fsync_dir(dirpath)
 
 
 class Engine:
@@ -2841,7 +2834,7 @@ class Engine:
             with open(tmp_target, "w", encoding="utf-8") as f:
                 json.dump(data, f, sort_keys=True, indent=2)
                 f.flush()
-                os.fsync(f.fileno())
+                fsync_fd(f.fileno())
             os.replace(tmp_target, target)
             return str(target)
         return canonical_bytes
@@ -3046,7 +3039,7 @@ class Engine:
         with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(snap_data, f, sort_keys=True, indent=2)
             f.flush()
-            os.fsync(f.fileno())
+            fsync_fd(f.fileno())
 
         # Verification before publishing
         with open(tmp_path, "r", encoding="utf-8") as f_check:
@@ -3071,7 +3064,7 @@ class Engine:
         with open(tmp_latest, "w", encoding="utf-8") as f:
             json.dump(snap_data, f, sort_keys=True, indent=2)
             f.flush()
-            os.fsync(f.fileno())
+            fsync_fd(f.fileno())
         os.replace(tmp_latest, latest_path)
         _fsync_dir(snap_dir)
 
@@ -3094,7 +3087,7 @@ class Engine:
         with open(tmp_manifest, "w", encoding="utf-8") as f:
             json.dump(manifest_data, f, sort_keys=True, indent=2)
             f.flush()
-            os.fsync(f.fileno())
+            fsync_fd(f.fileno())
         os.replace(tmp_manifest, manifest_path)
         _fsync_dir(snap_dir)
 

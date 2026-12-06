@@ -246,8 +246,8 @@ def test_restart_with_non_empty_wal_backlog_automatically_recovers(tmp_path):
     engine2.close()
 
 
-def test_sqlite_lock_lasting_several_seconds_does_not_block_ingest(tmp_path):
-    """Scenario 10: SQLite lock contention does not block incoming market data ingestion."""
+def _run_sqlite_lock_ingest_and_recovery(tmp_path) -> float:
+    """Ingest 15 events under external SQLite lock, verify recovery, and return ingest duration."""
     wal_dir = str(tmp_path / "wal_db_lock")
     db_path = str(tmp_path / "proj_db_lock.db")
     proj = SQLiteProjection(db_path, name="test_lock", busy_timeout_ms=100)
@@ -261,24 +261,18 @@ def test_sqlite_lock_lasting_several_seconds_does_not_block_ingest(tmp_path):
         ),
     )
 
-    # Acquire an external exclusive lock on the SQLite projection database
     lock_conn = sqlite3.connect(db_path, timeout=0.1)
     lock_conn.execute("BEGIN EXCLUSIVE;")
 
-    # Ingest market data while DB is locked
     start_t = time.perf_counter()
     for i in range(15):
         dec = engine.submit(_make_event(i))
         assert dec is not None
         assert dec.offset == i
     duration = time.perf_counter() - start_t
-
-    # Invariant: Ingestion was NOT blocked by the database lock!
-    assert duration < 0.5  # Sub-second ingestion of 15 events despite DB lock
     assert engine.state.event_count == 15
 
     tracker = engine._get_or_create_projection_tracker(proj)
-    # Wait for background worker to attempt delivery and register lock contention
     deadline = time.time() + 1.0
     while time.time() < deadline and tracker.consecutive_failures == 0:
         time.sleep(0.01)
@@ -286,16 +280,27 @@ def test_sqlite_lock_lasting_several_seconds_does_not_block_ingest(tmp_path):
     assert tracker.recovery_status in ("DEGRADED", "STALLED")
     assert tracker.consecutive_failures > 0
 
-    # Release external lock
     lock_conn.execute("COMMIT;")
     lock_conn.close()
 
-    # Trigger projection recovery catchup
     engine.recover_projections()
     tracker.drain(non_blocking=False, timeout=2.0)
-
     assert proj.checkpoint() == 14
     engine.close()
+    return duration
+
+
+def test_sqlite_lock_lasting_several_seconds_does_not_block_ingest(tmp_path):
+    """Scenario 10 functional check: SQLite lock contention does not halt ingestion or catchup."""
+    duration = _run_sqlite_lock_ingest_and_recovery(tmp_path)
+    assert duration >= 0.0
+
+
+@pytest.mark.timing
+def test_sqlite_lock_lasting_several_seconds_does_not_block_ingest_timing(tmp_path):
+    """Scenario 10 timing guard: ingesting 15 events under DB lock stays sub-500ms."""
+    duration = _run_sqlite_lock_ingest_and_recovery(tmp_path)
+    assert duration < 0.5  # Sub-second ingestion of 15 events despite DB lock
 
 
 def test_duplicate_batch_replay_is_idempotent(tmp_path):
@@ -383,8 +388,8 @@ def test_multiple_independent_projections_with_different_failure_modes(tmp_path)
     engine.close()
 
 
-def test_ingestion_latency_under_queue_saturation(tmp_path):
-    """Benchmark: Ingestion p50, p95, p99, p99.9 latency during queue saturation."""
+def _run_saturated_queue_ingestion(tmp_path) -> tuple[float, float, float, float]:
+    """Ingest 500 events with saturated projection queue, verify checkpoint, and return latency percentiles."""
     wal_dir = str(tmp_path / "wal_latency")
     db_path = str(tmp_path / "proj_latency.db")
     proj = SQLiteProjection(db_path, name="test_latency")
@@ -402,7 +407,6 @@ def test_ingestion_latency_under_queue_saturation(tmp_path):
 
     latencies_us: list[float] = []
 
-    # Ingest 500 events measuring per-event latency
     for i in range(500):
         ev = _make_event(i)
         t0 = time.perf_counter_ns()
@@ -417,13 +421,24 @@ def test_ingestion_latency_under_queue_saturation(tmp_path):
     p99 = latencies_us[int(n * 0.99)]
     p99_9 = latencies_us[int(n * 0.999)]
 
-    # Assert institutional latency even under queue saturation
-    assert p50 < 1000.0, f"p50 exceeded target: {p50}us"
-    assert p95 < 5000.0, f"p95 exceeded target: {p95}us"
-    assert p99 < 50000.0, f"p99 exceeded target: {p99}us"
-    assert p99_9 < 150000.0, f"p99.9 exceeded target: {p99_9}us"
-
     engine.recover_projections()
     assert proj.checkpoint() == 499
 
     engine.close()
+    return p50, p95, p99, p99_9
+
+
+def test_ingestion_latency_under_queue_saturation(tmp_path):
+    """Verify saturated projection queue still recovers all 500 events with valid latency stats."""
+    p50, p95, p99, p99_9 = _run_saturated_queue_ingestion(tmp_path)
+    assert p99_9 >= p99 >= p95 >= p50 > 0.0
+
+
+@pytest.mark.timing
+def test_ingestion_latency_under_queue_saturation_timing(tmp_path):
+    """Benchmark: Ingestion p50, p95, p99, p99.9 latency stays within targets under queue saturation."""
+    p50, p95, p99, p99_9 = _run_saturated_queue_ingestion(tmp_path)
+    assert p50 < 1000.0, f"p50 exceeded target: {p50}us"
+    assert p95 < 5000.0, f"p95 exceeded target: {p95}us"
+    assert p99 < 50000.0, f"p99 exceeded target: {p99}us"
+    assert p99_9 < 150000.0, f"p99.9 exceeded target: {p99_9}us"

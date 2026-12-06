@@ -5,7 +5,7 @@ Ingest a deterministic stream of simulated or historical market data, pass it th
 
 ## Prerequisites
 - Python 3.10+
-- `mdrap-core` installed (`pip install -e .`)
+- `mdrap` installed (`pip install -e .`)
 - Optional: `[columnar]` extra if exporting to DuckDB / Parquet
 
 ## Steps

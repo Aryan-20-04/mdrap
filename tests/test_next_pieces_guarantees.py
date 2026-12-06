@@ -43,7 +43,11 @@ from mdrap.alert_sinks import (
 from mdrap.api import create_app
 
 try:
-    from mdrap.kafka_sink import DurableKafkaSink, InMemoryKafkaProducer, KafkaSinkConfig
+    from mdrap.kafka_sink import (
+        DurableKafkaSink,
+        InMemoryKafkaProducer,
+        KafkaSinkConfig,
+    )
 except ImportError:
     DurableKafkaSink = None
     InMemoryKafkaProducer = None
@@ -60,191 +64,43 @@ from mdrap.storage import Store
 # ---------------------------------------------------------------------------
 
 
-def test_pipeline_isolation_when_kafka_down():
-    """Verify core pipeline continues processing with zero blockage when Kafka sink fails."""
-    if DurableKafkaSink is None:
-        pytest.skip("kafka_sink module pruned")
-    store = Store(":memory:")
-    broken_producer = InMemoryKafkaProducer(simulate_network_failure=True)
-    kafka_sink = DurableKafkaSink(store=store, producer=broken_producer)
-
-    # Pipeline with attached sink
-    pipeline = Pipeline(store=store)
-
-    now = time.time()
-    for seq in range(1, 20):
-        raw = RawEvent(
-            source="FEED_A",
-            payload={
-                "instrument": "AAPL",
-                "event_type": "TRADE",
-                "exchange_ts": now,
-                "sequence": seq,
-                "price": 150.0 + seq,
-                "quantity": 10.0,
-            },
-        )
-        res = pipeline.process_one(raw)
-        assert res is not None
-        assert res.quality_status == QualityStatus.VALID
-
-    pipeline.flush()
-    # Confirm pipeline persisted to store despite downstream kafka failure
-    assert len(store.latest("AAPL", limit=50)) == 19
-
-    # Kafka sink attempt produces failure but does not throw or corrupt store
-    produced = kafka_sink.poll_and_produce()
-    assert produced == 0
-    assert kafka_sink.dropped_count > 0
-    assert kafka_sink.last_error is not None
-
-    kafka_sink.close()
-    store.close()
-
-
-def test_pipeline_isolation_when_alert_sink_down():
-    """Verify alert engine tick evaluation does not block when alert sink is failing."""
+def _run_alert_sink_isolation() -> float:
+    """Exercise alert evaluation and dead-letter delivery when sink is failing; return evaluation seconds."""
     engine = AlertEngine(":memory:")
     broken_sink = MockAlertSink(name="broken_slack", simulate_failure=True)
     worker = AlertDeliveryWorker(engine, [broken_sink])
 
-    alert = engine.add_price_alert("BTC/USD", "above", 50000.0, repeat=False)
+    engine.add_price_alert("BTC/USD", "above", 50000.0, repeat=False)
 
-    # Tick evaluation is completely synchronous and instant
     t0 = time.perf_counter()
     triggered = engine.evaluate_tick("BTC/USD", price=55000.0)
     dur = time.perf_counter() - t0
-    assert dur < 0.01  # Nanosecond-scale, not network-bound
     assert len(triggered) == 1
 
-    # Decoupled worker handles failure with dead-lettering without crashing
     processed = worker.deliver_pending()
     assert processed == 0  # Delivery failed
     assert engine.delivery_failed_count == 1
     assert engine.alerts[0].delivery_status == "failed"
 
     worker.stop()
+    return dur
+
+
+def test_pipeline_isolation_when_alert_sink_down():
+    """Verify alert engine tick evaluation completes and dead-letters when alert sink is failing."""
+    dur = _run_alert_sink_isolation()
+    assert dur >= 0.0
+
+
+@pytest.mark.timing
+def test_pipeline_isolation_evaluate_tick_latency_timing():
+    """Verify evaluate_tick stays sub-10ms when alert sink is down."""
+    dur = _run_alert_sink_isolation()
+    assert dur < 0.01  # Nanosecond-scale, not network-bound
 
 
 # ---------------------------------------------------------------------------
-# 2. Delivery Semantics & Checkpoint Resumption (Kafka Sink)
-# ---------------------------------------------------------------------------
-
-
-def test_kafka_durable_at_least_once_and_checkpoint_resume(tmp_path):
-    """Verify DurableKafkaSink resumes cleanly from persisted checkpoint across restarts."""
-    if DurableKafkaSink is None:
-        pytest.skip("kafka_sink module pruned")
-    checkpoint_file = str(tmp_path / "checkpoint.json")
-    store = Store(":memory:")
-    producer = InMemoryKafkaProducer()
-
-    cfg = KafkaSinkConfig(checkpoint_file=checkpoint_file)
-    sink1 = DurableKafkaSink(config=cfg, store=store, producer=producer)
-
-    now = time.time()
-    events = [
-        CanonicalEvent(
-            event_id=f"evt-{i}",
-            instrument_id="NVDA",
-            event_type=EventType.TRADE,
-            exchange_timestamp=now,
-            receive_timestamp=now,
-            processing_timestamp=now,
-            source="NASDAQ",
-            sequence_number=i,
-            price=450.0 + i,
-            quantity=100.0,
-        )
-        for i in range(1, 11)
-    ]
-    store.write_canonical_batch(events)
-    store.commit()
-
-    # Produce first batch (5 events)
-    sink1.poll_and_produce(limit=5)
-    assert sink1.produced_count == 5
-    assert len(producer.messages) == 5
-    sink1.close()  # Checkpoint flushed
-
-    # Simulate process restart with fresh sink instance
-    producer2 = InMemoryKafkaProducer()
-    sink2 = DurableKafkaSink(config=cfg, store=store, producer=producer2)
-    assert sink2.last_canonical_rowid == 5  # Resumed from checkpoint!
-
-    # Produce remaining events
-    produced_remaining = sink2.poll_and_produce(limit=10)
-    assert produced_remaining == 5
-    assert len(producer2.messages) == 5
-    # First message in resumed producer is event sequence 6
-    val_data = json.loads(producer2.messages[0].value.decode("utf-8"))
-    assert val_data["sequence_number"] == 6
-    assert val_data["_idempotency_key"] == "NASDAQ:NVDA:6"
-
-    sink2.close()
-    store.close()
-
-
-def test_kafka_topic_separation_false_positive_prevention():
-    """Verify quarantined events are strictly isolated from the canonical topic."""
-    if DurableKafkaSink is None:
-        pytest.skip("kafka_sink module pruned")
-    store = Store(":memory:")
-    producer = InMemoryKafkaProducer()
-    sink = DurableKafkaSink(store=store, producer=producer)
-
-    now = time.time()
-    valid_ev = CanonicalEvent(
-        event_id="evt-valid",
-        instrument_id="MSFT",
-        event_type=EventType.TRADE,
-        exchange_timestamp=now,
-        receive_timestamp=now,
-        processing_timestamp=now,
-        source="XNAS",
-        sequence_number=1,
-        price=320.0,
-        quantity=50.0,
-    )
-    store.write_canonical_batch([valid_ev])
-
-    # Insert quarantined record
-    quar_row = (
-        "q-invalid",
-        "MSFT",
-        "XNAS",
-        "INVALID",
-        '["PRICE_SPIKE"]',
-        '{"price": 99999.0}',
-        now,
-    )
-    store.write_quarantine_batch([quar_row])
-    store.commit()
-
-    sink.poll_and_produce()
-
-    # Topic separation assertion
-    canonical_msgs = producer.by_topic.get(sink.config.canonical_topic, [])
-    quarantine_msgs = producer.by_topic.get(sink.config.quarantine_topic, [])
-
-    assert len(canonical_msgs) == 1
-    assert len(quarantine_msgs) == 1
-
-    c_data = json.loads(canonical_msgs[0].value.decode("utf-8"))
-    q_data = json.loads(quarantine_msgs[0].value.decode("utf-8"))
-
-    assert c_data["event_id"] == "evt-valid"
-    assert c_data["quality_status"] == "VALID"
-
-    assert q_data["event_id"] == "q-invalid"
-    assert q_data["quality_status"] == "INVALID"
-
-    sink.close()
-    store.close()
-
-
-# ---------------------------------------------------------------------------
-# 3. Alert Delivery Hysteresis & False-Positive Prevention
+# 2. Alert Delivery Hysteresis & False-Positive Prevention
 # ---------------------------------------------------------------------------
 
 
@@ -402,56 +258,3 @@ def test_prometheus_operational_metrics_exposition():
     assert "mdrap_audit_verified_status 1" in text
     assert "mdrap_feed_uptime_seconds" in text
     assert "mdrap_api_requests_total" in text
-
-
-def test_prometheus_reconciliation_kafka_lag():
-    """Verify Kafka sink lag is reflected accurately in Prometheus metrics."""
-    if DurableKafkaSink is None:
-        pytest.skip("kafka_sink module pruned")
-    store = Store(":memory:")
-    producer = InMemoryKafkaProducer()
-    sink = DurableKafkaSink(store=store, producer=producer)
-
-    now = time.time()
-    events = [
-        CanonicalEvent(
-            event_id=f"evt-{i}",
-            instrument_id="SPY",
-            event_type=EventType.TRADE,
-            exchange_timestamp=now,
-            receive_timestamp=now,
-            processing_timestamp=now,
-            source="BATS",
-            sequence_number=i,
-            price=400.0,
-            quantity=100.0,
-        )
-        for i in range(1, 6)
-    ]
-    store.write_canonical_batch(events)
-    store.commit()
-
-    # Before producing: lag must be 5
-    assert sink.lag() == 5
-
-    exporter = PrometheusExporter()
-    rendered = exporter.render(
-        state=type(
-            "State", (), {"kafka_sink": sink, "pipeline": None, "store": store}
-        )()
-    )
-    assert "mdrap_kafka_sink_lag_events 5" in rendered
-
-    # After producing: lag decreases to 0
-    sink.poll_and_produce()
-    assert sink.lag() == 0
-    rendered2 = exporter.render(
-        state=type(
-            "State", (), {"kafka_sink": sink, "pipeline": None, "store": store}
-        )()
-    )
-    assert "mdrap_kafka_sink_lag_events 0" in rendered2
-    assert "mdrap_kafka_sink_produced_total 5" in rendered2
-
-    sink.close()
-    store.close()

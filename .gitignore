@@ -171,3 +171,12 @@ tools/phase0/
 
 # Large historical captures (>100MB excluded from remote push)
 audit/v6.0.4/l2_capture_2hour.jsonl.gz
+
+# Heavy raw benchmark outputs, replay/soak events, observer JSONL exports, and CI/phase6 evidence logs
+audit/benchmark/**/raw/
+audit/benchmark/raw/
+audit/benchmark/**/checkpoints/
+audit/benchmark/**/events/
+audit/observer/sample_exports/
+audit/phase6/**/evidence/
+brag-output/

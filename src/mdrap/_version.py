@@ -16,14 +16,14 @@ __stability_policy__ = (
 
 
 def _detect_commit() -> str:
-    """Retrieve Git commit SHA dynamically with fallback."""
+    """Retrieve the full 40-hex Git commit SHA dynamically with fallback."""
     env_commit = os.environ.get("MDRAP_BUILD_COMMIT")
     if env_commit:
         return env_commit
     try:
         repo_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
         out = subprocess.run(
-            ["git", "-C", repo_dir, "rev-parse", "--short", "HEAD"],
+            ["git", "-C", repo_dir, "rev-parse", "HEAD"],
             capture_output=True,
             text=True,
             timeout=1,

@@ -14,15 +14,17 @@ This guide walks through initializing MDRAP's in-process canonical engine and op
 - Optional dependencies: `[api]` for FastAPI/Uvicorn, `[ui]` for Rich terminal dashboards.
 
 ```bash
-# Clone and enter the repository
-git clone https://github.com/mdrap-org/mdrap.git
-cd mdrap
+# Install prebuilt native wheel or editable checkout
+python -m pip install mdrap
+# Or install from local source with optional API & UI extras:
+# git clone https://github.com/Aryan-20-04/mdrap.git && cd mdrap
+# python -m pip install -e ".[api,ui]"
 
-# Core engine installation (pure Python stdlib)
-python -m pip install -e .
+# Run the bundled 100-tick quickstart (<1s, zero network needed)
+mdrap quickstart
 
-# Full installation with API service
-python -m pip install -e ".[api]"
+# Verify native C fastpath, live SHM v3 roundtrip, and disk fsync durability
+mdrap doctor
 ```
 
 ---

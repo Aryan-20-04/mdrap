@@ -56,6 +56,7 @@ from mdrap.plugins import (
     get_alert_sink,
     validate_plugin,
 )
+
 try:
     from mdrap.sample_plugins import (
         SampleMemoryStorageBackend,
@@ -508,51 +509,3 @@ def test_extensible_reason_registry():
     assert Reason.CUSTOM_CRYPTO_DEPEG.value == "CUSTOM_CRYPTO_DEPEG"
     assert Reason("CUSTOM_CRYPTO_DEPEG") == "CUSTOM_CRYPTO_DEPEG"
     assert Reason["CUSTOM_CRYPTO_DEPEG"] == "CUSTOM_CRYPTO_DEPEG"
-
-
-def test_third_party_storage_backend_conformance():
-    """Verify third-party SampleMemoryStorageBackend satisfies StorageSinkConformanceTester."""
-    if SampleMemoryStorageBackend is None:
-        pytest.skip("sample_plugins pruned in read-only core")
-    storage = SampleMemoryStorageBackend("test_third_party_store")
-    StorageSinkConformanceTester.verify(storage)
-
-    # Verify plugin validation accepts it
-    is_valid, reason = validate_plugin("mdrap.storage_backends", storage)
-    assert is_valid is True
-    assert reason is None
-
-
-def test_third_party_quality_rule_pack():
-    """Verify third-party quality rule pack registers custom reason and evaluates events monotonically."""
-    if register_sample_quality_rules is None:
-        pytest.skip("sample_plugins pruned in read-only core")
-    register_sample_quality_rules()
-
-    assert "SAMPLE_PRICE_SPIKE" in Reason
-    assert reason_registry.has("SAMPLE_PRICE_SPIKE")
-
-    # Plugin validation accepts the initializer
-    is_valid, reason = validate_plugin(
-        "mdrap.quality_rules", register_sample_quality_rules
-    )
-    assert is_valid is True
-    assert reason is None
-
-
-def test_all_six_entry_point_groups_discovered():
-    """Verify all six entry point groups are properly discovered and loaded."""
-    if SampleMemoryStorageBackend is None:
-        pytest.skip("sample_plugins pruned in read-only core")
-    discovered = discover_all_plugins(validate=True)
-    for grp in PLUGIN_GROUPS:
-        assert grp in discovered
-        assert isinstance(discovered[grp], dict)
-
-    assert get_adapter("template") is not None
-    assert get_adapter("reference") is not None
-    assert get_quality_rule("sample_rules") is not None
-    assert get_storage_backend("sample_memory") is not None
-    assert get_auth_provider("sample_auth") is not None
-    assert get_output_sink("sample_sink") is not None
-    assert get_alert_sink("sample_alert") is not None

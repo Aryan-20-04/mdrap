@@ -63,7 +63,7 @@ Subscribes to live canonical events ingested by the platform.
 - **Query Parameters**:
   - `symbol` (optional): Filter events by ticker symbol (e.g. `?symbol=BTC-USDT`).
   - `status` (optional): Filter by quality status (`VALID`, `SUSPICIOUS`).
-- **Authorization**: Pass token in query string `?token=<TOKEN>` or initial connection headers.
+- **Authorization**: Pass token via request headers (`Authorization: Bearer <TOKEN>` or `X-API-Key: <TOKEN>`) or first-frame WebSocket auth (`{"type": "auth", "token": "<TOKEN>"}`). Query-string `?token=` parameters are rejected (`1008`) to avoid leaking credentials in proxy/access logs.
 
 > [!NOTE]
 > The WebSocket stream emits events ingested via `/v1/ingest` or the local gateway socket. It does not spawn independent connections to external cryptocurrency exchanges.

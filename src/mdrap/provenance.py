@@ -27,6 +27,7 @@ import tempfile
 import time
 from typing import Any, Optional
 
+from ._durability import fsync_dir, fsync_fd
 from .ingestlog import IngestLog
 from .models import CanonicalEvent, RawEvent
 
@@ -263,14 +264,9 @@ class ProvenanceTracker:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump({"offset": offset}, f, separators=(",", ":"))
                 f.flush()
-                os.fsync(f.fileno())
+                fsync_fd(f.fileno())
             os.replace(temp_path, self._retry_ack_path)
-            if os.name == "posix":
-                dir_fd = os.open(directory, os.O_RDONLY)
-                try:
-                    os.fsync(dir_fd)
-                finally:
-                    os.close(dir_fd)
+            fsync_dir(directory)
             self._retry_ack_offset = offset
         finally:
             if os.path.exists(temp_path):

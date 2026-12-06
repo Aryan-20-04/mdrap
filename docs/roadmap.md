@@ -18,22 +18,22 @@ In accordance with Design Principle 2 (*Measure before claiming*), features list
 
 ---
 
-## 2. High Availability & Distributed Consensus (Mode B — Future Roadmap)
+## 2. High Availability & Distributed Consensus (Mode B — Out of Core Scope)
 
-### Current Implementation Status: Active-Passive WAL Streaming
-MDRAP currently implements point-to-point TCP streaming Write-Ahead Log replication (`src/mdrap/journal_replicator.py`) with CRC-32 segment verification, offline spooling, and failover state tracking (`PRIMARY`, `STANDBY`, `SYNCING`, `FAILED`).
+### Current Implementation Status: Single-Node Scope
+Multi-host consensus and active-passive WAL replication modules (`consensus.py`, `failover.py`, `journal_replicator.py`) were pruned from `mdrap-core` in v6.0.8 to maintain a strict single-node read-only sidecar architecture.
 
-### Planned Aspirational Milestone (v5.4+):
-- **External Coordinator Lease Acquisition**: Delegated active-passive leadership leases using etcd, Consul, or ZooKeeper acquire-lease followers, ensuring zero multi-master split-brain.
-- **Cross-Datacenter Low-Latency Mesh**: WAN-optimized differential state synchronization between primary financial colocation sites (e.g. Equinix NY4, LD4, and TY3).
+### Planned Aspirational Milestone (External Extension):
+- **External Coordinator Lease Acquisition**: Delegated active-passive leadership leases using etcd, Consul, or ZooKeeper in an external distribution layer.
+- **Cross-Datacenter Replication**: WAN state synchronization outside `mdrap-core`.
 
 ---
 
 ## 3. Hardware Offload & Kernel Bypass (Mode D — Blueprint / Experimental)
 
-### Current Implementation Status: Socket Hooks & Architectural Blueprints
-- `src/mdrap/af_xdp.py`: Software emulation of virtual UMEM chunk pools and batch ring buffer polling.
-- `src/mdrap/clock.py`: High-precision Linux `SO_TIMESTAMPING` cmsg hardware timestamp dissector and drift simulation model (`PTPClock`).
+### Current Implementation Status: Software Clock & Simulation Hooks
+- `src/mdrap/clock.py`: Precision clock modeling and hardware timestamp dissector abstraction (`PTPClock`) with OS timer fallback.
+- `fpga/`: Bounded educational Verilog learning spike ([FPGA Spike Findings](internal/fpga-spike-findings.md)); no production code path depends on FPGA/AF_XDP drivers.
 
 ### Planned Aspirational Milestone:
 - **Bare-Metal AF_XDP Driver Integration**: Zero-copy packet reception directly from 25/100 GbE NIC rings (e.g. Intel E810 / Mellanox ConnectX-6) to userspace memory on enterprise Linux kernels.

@@ -5,7 +5,7 @@ Embed MDRAP directly into a proprietary trading application, execution container
 
 ## Prerequisites
 - Python 3.10+
-- `mdrap-core` installed (`pip install -e .`)
+- `mdrap` installed (`pip install -e .`)
 - Zero external services or databases required (uses embedded SQLite and filesystem WAL)
 
 ## Steps

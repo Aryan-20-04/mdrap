@@ -30,3 +30,11 @@ circuit_filter_pct = 0.05
 [venue.XTKS]
 staleness_threshold_s = 0.08
 circuit_filter_pct = 0.08
+
+[feeds.crypto]
+venues = ["BINANCE", "COINBASE", "KRAKEN", "OKX", "BYBIT"]
+channels = ["bookTicker", "depth5", "trade"]
+symbols = ["BTC/USD", "ETH/USD", "SOL/USD"]
+staleness_threshold_s = 2.0
+reorder_window_s = 0.10
+

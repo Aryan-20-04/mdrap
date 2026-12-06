@@ -111,13 +111,9 @@ def check_benchmark_sync() -> bool:
     with open(honest_json, "r", encoding="utf-8") as f:
         honest_data = json.load(f)
 
-    c_kernel_eps = int(
-        stage_data["scheduling_execution"]["native_c_kernel"]["eps"]
-    )
+    c_kernel_eps = int(stage_data["scheduling_execution"]["native_c_kernel"]["eps"])
     python_p50 = honest_data["engine_step"]["latencies_us"]["p50"]
-    fanout_10_eps = int(
-        honest_data["fanout"]["10_clients"]["publish_throughput_eps"]
-    )
+    fanout_10_eps = int(honest_data["fanout"]["10_clients"]["publish_throughput_eps"])
 
     readme_text = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
 
@@ -182,9 +178,102 @@ def check_relative_links() -> bool:
     return all_passed
 
 
+def _iter_user_docs() -> list[Path]:
+    """Return README.md and all public docs/*.md excluding docs/internal/."""
+    docs = [_REPO_ROOT / "README.md"]
+    docs_root = _REPO_ROOT / "docs"
+    if docs_root.is_dir():
+        for md_file in sorted(docs_root.rglob("*.md")):
+            if "internal" not in md_file.relative_to(docs_root).parts:
+                docs.append(md_file)
+    return [p for p in docs if p.is_file()]
+
+
+def check_backtick_repo_paths() -> bool:
+    """Verify backticked repo-tree paths in user-facing docs exist."""
+    prefixes = (
+        "src/",
+        "tests/",
+        "tools/",
+        "scripts/",
+        "benchmarks/",
+        "deploy/",
+        "docs/",
+    )
+    all_passed = True
+    checked = 0
+    for md_file in _iter_user_docs():
+        text = md_file.read_text(encoding="utf-8", errors="replace")
+        for span in re.findall(r"`([^`\r\n]+)`", text):
+            token = span.strip().rstrip(".,;)")
+            token = re.sub(r"::.*$", "", token)
+            token = re.sub(r":\d+$", "", token)
+            if any(c in token for c in " *?<>{}$[=\"'\\"):
+                continue
+            if token.startswith("/") or not token.startswith(prefixes):
+                continue
+            checked += 1
+            if not (_REPO_ROOT / token).exists():
+                rel_md = md_file.relative_to(_REPO_ROOT)
+                print(f"[FAIL] Dead repo path in {rel_md}: `{span}`")
+                all_passed = False
+
+    if all_passed:
+        print(f"[PASS] Verified {checked} backticked repo paths in user docs.")
+    return all_passed
+
+
+def check_cli_commands() -> bool:
+    """Verify mdrap <subcommand> examples in user docs exist in the live CLI parser."""
+    src_str = str(_SRC_DIR)
+    if src_str not in sys.path:
+        sys.path.insert(0, src_str)
+    from mdrap.cli import build_parser
+
+    parser = build_parser()
+    subparsers = [
+        act for act in parser._actions if isinstance(act, argparse._SubParsersAction)
+    ]
+    valid_cmds = set(subparsers[0].choices.keys()) if subparsers else set()
+
+    cmd_re = re.compile(
+        r"(?:^|[\s;|&(])(?:python(?:\d+(?:\.\d+)?)?\s+-m\s+mdrap\.cli|mdrap)\s+([a-z][a-z0-9_-]*)\b"
+    )
+    all_passed = True
+    checked = 0
+    for md_file in _iter_user_docs():
+        text = md_file.read_text(encoding="utf-8", errors="replace")
+        snippets: list[str] = list(re.findall(r"`([^`\r\n]+)`", text))
+        for block in re.findall(
+            r"```(?:bash|sh|shell|console|powershell|pwsh)?\r?\n(.*?)```", text, re.S
+        ):
+            for line in block.splitlines():
+                stripped = line.strip()
+                if stripped and not stripped.startswith("#"):
+                    snippets.append(stripped)
+        for snip in snippets:
+            for match in cmd_re.finditer(snip):
+                cmd = match.group(1)
+                checked += 1
+                if cmd not in valid_cmds:
+                    rel_md = md_file.relative_to(_REPO_ROOT)
+                    print(
+                        f"[FAIL] Unknown CLI command `mdrap {cmd}` in {rel_md}: {snip[:80]}"
+                    )
+                    all_passed = False
+
+    if all_passed:
+        print(f"[PASS] Verified {checked} CLI command references in user docs.")
+    return all_passed
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="MDRAP Documentation Verification Guardrail")
-    parser.add_argument("--skip-tests", action="store_true", help="Skip running doc-tests")
+    parser = argparse.ArgumentParser(
+        description="MDRAP Documentation Verification Guardrail"
+    )
+    parser.add_argument(
+        "--skip-tests", action="store_true", help="Skip running doc-tests"
+    )
     args = parser.parse_args()
 
     print("==========================================")
@@ -194,9 +283,11 @@ def main() -> int:
     v_ok = check_version()
     b_ok = check_benchmark_sync()
     l_ok = check_relative_links()
+    p_ok = check_backtick_repo_paths()
+    c_ok = check_cli_commands()
     t_ok = True if args.skip_tests else check_doc_tests()
 
-    if v_ok and b_ok and l_ok and t_ok:
+    if v_ok and b_ok and l_ok and p_ok and c_ok and t_ok:
         print("\nAll documentation guardrail checks passed cleanly!")
         return 0
     else:

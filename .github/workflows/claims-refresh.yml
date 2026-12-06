@@ -1,0 +1,35 @@
+name: Refresh Claims Manifest
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 4 * * 1"
+
+jobs:
+  refresh-claims:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Dependencies & Compile Fastpath
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,audit,api]" duckdb pyarrow uvicorn
+          python build_fastpath.py
+
+      - name: Regenerate Authoritative Claims Manifest on Linux
+        run: python scripts/gen_claims.py --update
+
+      - name: Verify Claims Check Passes Read-Only
+        run: python scripts/gen_claims.py --check
+
+      - name: Show Manifest Diff
+        run: git diff audit/claims_manifest.json docs/status.md

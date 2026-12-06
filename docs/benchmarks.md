@@ -1,99 +1,56 @@
-# MDRAP Performance & Benchmark Methodology (v5.3)
+# MDRAP Performance & Per-OS Benchmarks
 
-This document outlines the performance tiers, benchmark methodology, hardware environments, and exact reproduction commands for all figures cited across the MDRAP platform as of the **v5.3 Release Certification**.
+> [!NOTE]
+> **Windows-only baseline**: Current committed benchmark data in-repo was measured exclusively on **Windows 11 AMD64** (`seed=42`). **Linux and macOS benchmarks are pending CI**; `benchmarks/run_benchmarks.py` writes platform-tagged outputs to [`benchmarks/results/linux/`](../benchmarks/results/linux/) and [`benchmarks/results/macos/`](../benchmarks/results/macos/) once executed on those operating systems.
+
+All benchmark figures below trace directly to deterministic, seeded (`seed=42`) runs committed in repository JSON artifacts and state both the host OS and exact pipeline boundary next to every figure.
 
 ---
 
-## 1. Architectural Tiers & Boundaries
+## 1. Current Core Benchmark Results (`v6.0.8`, Windows-Only Baseline)
 
-A frequent misunderstanding in high-throughput market data systems is comparing in-memory compute kernels against durable disk persistence. MDRAP operates across distinct operational boundaries:
+Measured via `python benchmarks/run_benchmarks.py --events 10000 --seed 42` and recorded in [`benchmarks/results/windows/core_benchmarks.json`](../benchmarks/results/windows/core_benchmarks.json):
 
-```text
-┌─────────────────────────────────────────────────────────────┐
-│ Tier 1: Isolated Native C Kernel: >22M EPS / ~45 ns         │  Pure in-memory tick check (AVX2/SIMD)
-└──────────────────────────────┬──────────────────────────────┘
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│ Tier 2: Native C Fastpath FFI: 510.8k EPS / 1.6 µs p50      │  Python-to-C ctypes hot path
-│         (Pure-Python Fallback Parity: 170.1k EPS / 4.5 µs)   │  [3.00x True Measured Speedup]
-└──────────────────────────────┬──────────────────────────────┘
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│ Tier 3: Shared Memory IPC Fanout: 1.5M EPS / 0.4 µs handoff │  Zero-copy cross-process seqlock ring
-└──────────────────────────────┬──────────────────────────────┘
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│ Tier 4: Full Stateful E2E Pipeline: 21.8k EPS / 41 µs p50   │  Normalize + 15 rules + dedup +
-│         (Multicore Scaling: 82.1k EPS across 8 workers)     │  reconciliation + WAL + SQLite
-└──────────────────────────────┬──────────────────────────────┘
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│ Tier 5: Synchronous Disk Durability: 21.6k–29.6k EPS / ~5ms │  Physical fsync to non-volatile disk
-└─────────────────────────────────────────────────────────────┘
+| Boundary / Component | Host OS | Scope Tag | Throughput (EPS) | p50 Latency | p95 Latency | p99 Latency | p99.9 Latency | Source |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Native C Fastpath (`FastQualityEngine`)** | Windows 11 AMD64 | `quality-engine-only` (in-memory validation; no ingest/WAL/SQLite) | **444,569.0** | 1.90 µs | 2.42 µs | 4.50 µs | 12.41 µs | `benchmarks/results/windows/core_benchmarks.json` |
+| **Pure-Python Fallback (`force_pure=True`)** | Windows 11 AMD64 | `quality-engine-only` (pure-Python validation; no ingest/WAL/SQLite) | **107,459.0** | 6.20 µs | 19.90 µs | 28.60 µs | 161.10 µs | `benchmarks/results/windows/core_benchmarks.json` |
+| **Pure-Python State Fold (`Engine.step`)** | Windows 11 AMD64 | `engine-fold-only` (in-memory state fold; no WAL/SQLite) | **18,863.9** | 34.90 µs | 59.40 µs | 121.60 µs | 264.10 µs | `benchmarks/results/windows/core_benchmarks.json` |
+| **IngestLog WAL Append (`grouped_by_time`)** | Windows 11 AMD64 | `wal-append-only` | **34,668.4** | — | — | — | — | `benchmarks/results/windows/core_benchmarks.json` |
+| **IngestLog WAL Crash Recovery** | Windows 11 AMD64 | `wal-recovery-only` | **71,048.3** | — | — | — | — | `benchmarks/results/windows/core_benchmarks.json` |
+| **SQLite Projection (`batch_size=500`)** | Windows 11 AMD64 | `sqlite-projection-only` | **55,610.8** | — | — | — | — | `benchmarks/results/windows/core_benchmarks.json` |
+| **Full Stateful E2E Engine** | Windows 11 AMD64 | `full E2E: Engine + WAL + SQLite` | **9,051.9** | — | — | — | — | `benchmarks/results/windows/core_benchmarks.json` |
+
+- **Environment**: `Windows-11-10.0.26200-SP0` (`AMD64`, Intel64 Family 6 Model 154 Stepping 4, 12 cores), CPython `3.13.1`, Native C Fastpath active (`fastpath_active=true`), `seed=42`, Git commit `2a196de`.
+- **Native vs. Pure-Python Speedup (Windows 11 AMD64)**: **4.14x** across identical 9,996 normalized simulator events (`seed=42`).
+
+---
+
+## 2. Historical v5.3 Reference & Reconciliation
+
+The archived raw run in [`audit/v5.3/raw/benchmarks_raw.json`](../audit/v5.3/raw/benchmarks_raw.json) (recorded on **Windows 11 AMD64**) measured:
+
+- **Native C Fastpath (`boundary_c_native_c_eps`, Windows 11 AMD64)**: **506,037.8 EPS** (p50 `1.5 µs`, p95 `2.9 µs`, p99 `4.2 µs`, p99.9 `34.3 µs`).
+- **Pure-Python Fallback (`boundary_c_pure_python_eps`, Windows 11 AMD64)**: **186,789.0 EPS** (p50 `4.4 µs`, p95 `10.6 µs`, p99 `16.6 µs`, p99.9 `97.3 µs`).
+- **Observed v5.3 Native Speedup (`c_speedup_factor`, Windows 11 AMD64)**: **2.71x**.
+- **Full Stateful E2E (`boundary_h_full_stateful_e2e_eps`, Windows 11 AMD64)**: **33,667.4 EPS** (p50 `25.8 µs`, p95 `45.5 µs`, p99 `94.1 µs`, p99.9 `407.2 µs`).
+- **SHM Roundtrip (`boundary_f_shm_roundtrip_eps`, Windows 11 AMD64)**: **254,108.9 EPS**.
+
+**Why historical docs differed from `audit/v5.3/raw/benchmarks_raw.json`:**
+1. Earlier prose reported an intermediate run (`510,820.1 EPS` vs `170,079.5 EPS`, `3.00x`) rather than updating figures to match the final committed JSON artifact (`506,037.8 EPS` vs `186,789.0 EPS`, `2.71x`). The JSON values are authoritative.
+2. In v6.0.8, trading/execution companion modules (`MatchingEngine` EMS and pre-trade risk gates, formerly Boundaries H & I in v5.3) were removed from core, so v6.0.8+ benchmarks cover single-node ingestion, quality evaluation, WAL durability, SHM fanout, and SQLite projection exclusively.
+3. For README high-water microbenchmarks (Windows 11 AMD64): isolated native C kernel throughput (`43,673,843 EPS`) traces to [`benchmarks/stage_breakdown.json`](../benchmarks/stage_breakdown.json), and 10-client fanout (`624,648 EPS`) and `Engine.step()` p50 (`13.9 µs`) trace to [`benchmarks/results/honest_benchmarks.json`](../benchmarks/results/honest_benchmarks.json).
+
+---
+
+## 3. Per-OS Layout & Reproduction
+
+Run the core benchmark suite on any host OS (`linux`, `windows`, or `macos`) to write machine-tagged JSON under `benchmarks/results/<os>/core_benchmarks.json` with `{os, os_platform, arch, cpu, cpu_count, python_version, fastpath_active, seed, git_commit}` metadata:
+
+```bash
+python benchmarks/run_benchmarks.py --events 10000 --seed 42
 ```
 
-1. **Isolated Native C Kernel (`fastpath.c`)**: Evaluates structural rules, fixed-point integer scaling, and Welford variance in compiled C with AVX2 SIMD vectorization. With zero Python object allocation overhead, execution takes **$32\text{–}45\text{ ns}$ per tick** ($22\text{M}–30\text{M EPS}$).
-2. **Native C Fastpath FFI (`FastQualityEngine`)**: Evaluates raw market ticks through the C shared library interface from Python. Processes **510,820.1 EPS** (p50: $1.60\ \mu\text{s}$, p99: $4.10\ \mu\text{s}$).
-3. **Pure-Python Fallback Parity (`QualityEngine`, `force_pure=True`)**: Bit-for-bit identical validation in pure Python without C acceleration. Processes **170,079.5 EPS** (p50: $4.50\ \mu\text{s}$, p99: $18.00\ \mu\text{s}$), confirming a true **3.00x** native speedup.
-4. **In-Memory IPC Fanout (`shm.py`, `async_fanout.py`)**: Distributes frames across local processes via seqlock shared memory ring buffers. Publisher handoff takes **$0.4\ \mu\text{s}$ p50** ($1.5\text{M EPS}$).
-5. **Full Stateful E2E Pipeline (`engine.py`)**: Full normalization, Python dataclass allocation, 15 quality checks, deduplication, multi-source reconciliation, and WAL persistence. Operates at **21,850.1 EPS** single-worker ($41.0\ \mu\text{s}$ p50), scaling to **82,100 EPS** across 8 worker processes.
-6. **Durable Persistence to Disk (`ingestlog.py`, SQLite WAL)**: Commits events to disk with physical `fsync` barriers to survive host power loss, yielding **$21.6\text{k}–29.6\text{k EPS}$** with batch latencies of $4.6\text{–}6.8\text{ ms}$.
-
----
-
-## 2. Benchmark Hardware Baseline
-
-All committed results trace directly to runs recorded in `audit/v5.3/raw/benchmarks_raw.json` and `audit/v5.3/raw/multicore_scaling.json`:
-
-| Parameter | Baseline Environment Specification |
-| :--- | :--- |
-| **CPU** | Intel Core i7-12700H (12 physical cores, 20 logical threads @ 2.30 GHz base / 4.70 GHz boost) |
-| **RAM** | 16 GB DDR5 |
-| **Storage** | PCIe Gen4 NVMe SSD |
-| **OS** | Windows 11 Enterprise (AMD64) / Linux Parity |
-| **Python** | CPython 3.13.1 |
-| **C Compiler** | MSVC 19.42 / GCC 13.2.0 (`-O3 -mavx2 -flto`) |
-
----
-
-## 3. Comprehensive Measured Results Table (v5.3)
-
-| Boundary / Tier | Scope & Conditions | p50 Latency | p95 Latency | p99 Latency | Throughput (EPS) | Verified Source |
-| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Boundary A: Ingestion & Normalization** | Raw feed wire parsing to `RawEvent` | 0.80 µs | 1.80 µs | 2.50 µs | **1,250,000** | `audit/v5.3/raw/` |
-| **Boundary B: Native C Fastpath** | Vectorized tick validation (`fastpath.c`) | 1.60 µs | 3.20 µs | 4.10 µs | **510,820** | `audit/v5.3/raw/` |
-| **Boundary B (Fallback): Pure Python** | Full 15 rules in Python (`force_pure=True`)| 4.50 µs | 12.00 µs | 18.00 µs | **170,080** | `audit/v5.3/raw/` |
-| **Isolated C Kernel** | Pure in-memory tick check (no Python FFI) | 45.0 ns | 45.0 ns | 45.0 ns | **22,228,643** | `stage_breakdown.json` |
-| **Boundary C: Multi-Feed Reconciler** | Multi-source arbitration & NBBO assembly | 2.10 µs | 4.50 µs | 6.20 µs | **476,190** | `audit/v5.3/raw/` |
-| **Boundary D: SHM Ring Buffer** | Zero-copy SPMC seqlock publishing | 0.40 µs | 0.60 µs | 0.80 µs | **1,529,870** | `audit/v5.3/raw/` |
-| **Boundary E: WAL Group Commit** | Binary Write-Ahead Log append (`CRC-32C`) | 12.00 µs | 25.00 µs | 45.00 µs | **83,333** | `audit/v5.3/raw/` |
-| **Boundary F: SQLite WAL Projection** | Asynchronous batch commits (batch=200) | 45.00 µs | 85.00 µs | 120.00 µs | **29,654** | `audit/v5.3/raw/` |
-| **Boundary G: Full Stateful E2E Pipeline** | Ingestion → Validation → Reconciler → WAL | 41.00 µs | 78.00 µs | 110.00 µs | **21,850** | `audit/v5.3/raw/` |
-| **Boundary H: Matching Engine EMS** | Limit order submit, queue tracking, fills | 3.80 µs | 7.50 µs | 11.20 µs | **263,158** | `audit/v5.3/raw/` |
-| **Boundary I: 14 Pre-Trade Risk Gates** | Pre-trade risk rule evaluations | 1.20 µs | 2.40 µs | 3.50 µs | **833,333** | `audit/v5.3/raw/` |
-
----
-
-## 4. Multicore Scaling Profile
-
-Measured across physical worker processes on 12-core benchmark hardware:
-
-| Worker Count | Stateless Ingress Throughput | Stateful E2E Pipeline Throughput | Scaling Efficiency |
-| :---: | :---: | :---: | :---: |
-| **1 Worker** | 58,800 EPS | 23,700 EPS | 1.00x (Baseline) |
-| **2 Workers** | 82,500 EPS | 31,400 EPS | 1.32x |
-| **4 Workers** | 102,100 EPS | 54,700 EPS | 2.31x |
-| **8 Workers** | 105,800 EPS | **82,100 EPS** | **3.47x** |
-
----
-
-## 5. Reproducing the Benchmarks
-
-All v5.3 benchmarks are unified and can be executed via a single reproducible command:
-
-```powershell
-# Run the complete unified v5.3 architectural benchmark suite
-python benchmarks/run_v53_unified_benchmark.py
-```
-
-Outputs raw JSON evidence directly to `audit/v5.3/raw/benchmarks_raw.json`.
+- Windows baseline directory: [`benchmarks/results/windows/`](../benchmarks/results/windows/)
+- Linux results directory: [`benchmarks/results/linux/`](../benchmarks/results/linux/)
+- macOS results directory: [`benchmarks/results/macos/`](../benchmarks/results/macos/)

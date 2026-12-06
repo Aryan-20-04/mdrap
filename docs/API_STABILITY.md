@@ -3,7 +3,7 @@
 **Status:** Official Platform Contract  
 **Document Revision:** 1.0.0  
 **Effective Date:** 2026-09-24  
-**Reference ADR:** [ADR 0005: Backbone Stability Policy](decisions/0005-backbone-stability-policy.md)
+**Reference ADR:** [ADR 0005: Backbone Stability Policy](internal/decisions/0005-backbone-stability-policy.md)
 
 ---
 

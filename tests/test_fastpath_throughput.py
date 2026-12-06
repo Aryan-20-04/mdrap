@@ -6,8 +6,6 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-pytestmark = pytest.mark.slow  # ponytail: throughput tests skip by default
-
 from mdrap.fastpath import FastQualityEngine, _CFastResult, _NATIVE_LIB
 from mdrap.sbe import pack_sbe_tick
 
@@ -18,6 +16,7 @@ if _NATIVE_LIB is None:
     )
 
 
+@pytest.mark.slow
 def test_native_sbe_stream_validation_rules():
     engine = FastQualityEngine()
 
@@ -90,22 +89,22 @@ def test_native_sbe_stream_validation_rules():
     assert valid_count == 1
 
 
-def test_native_sbe_stream_throughput_100k():
+def _measure_packed_sbe_stream(
+    count: int, symbol: bytes, source: bytes, start_seq: int, base_px: float
+) -> tuple[int, float, float]:
+    """Pack count valid SBE frames, evaluate via FastQualityEngine, and return (valid_count, eps, lat_ns)."""
     engine = FastQualityEngine()
-    count = 100000
     raw_buf = bytearray(count * 128)
-
-    # Fast fill buffer using native C pack
     for i in range(count):
         _NATIVE_LIB.fastpath_sbe_pack_tick(
             (ctypes.c_uint8 * 128).from_buffer(raw_buf, i * 128),
-            i + 5000,
-            b"MSFT",
-            b"FEEDY",
-            420.0 + (i % 50) * 0.01,
+            i + start_seq,
+            symbol,
+            source,
+            base_px + (i % 50) * 0.01,
             50.0,
-            419.9,
-            420.1,
+            base_px - 0.1,
+            base_px + 0.1,
             100.0,
             100.0,
             1,
@@ -117,82 +116,80 @@ def test_native_sbe_stream_throughput_100k():
         )
 
     t0 = time.perf_counter_ns()
-    valid_count, results = engine.process_sbe_stream(raw_buf, count)
-    t1 = time.perf_counter_ns()
+    valid_count, _ = engine.process_sbe_stream(raw_buf, count)
+    dt_ns = max(1, time.perf_counter_ns() - t0)
+    return valid_count, count / (dt_ns / 1e9), dt_ns / count
 
-    elapsed_s = (t1 - t0) / 1e9
-    eps = count / elapsed_s
-    lat_ns = (t1 - t0) / count
 
-    assert valid_count == count
-    # Must exceed at least 5,000,000 events/sec in native C!
+@pytest.mark.slow
+def test_native_sbe_stream_functional_100k():
+    valid_count, _, _ = _measure_packed_sbe_stream(
+        100000, b"MSFT", b"FEEDY", 5000, 420.0
+    )
+    assert valid_count == 100000
+
+
+@pytest.mark.timing
+def test_native_sbe_stream_throughput_100k():
+    valid_count, eps, lat_ns = _measure_packed_sbe_stream(
+        100000, b"MSFT", b"FEEDY", 5000, 420.0
+    )
+    assert valid_count == 100000
     assert eps > 5000000.0, f"Throughput was {eps:,.0f} eps (expected >5,000,000)"
-    # Per-event latency must be sub-microsecond (< 200 ns)
     assert lat_ns < 200.0, f"Latency was {lat_ns:.1f} ns (expected <200 ns)"
 
 
+@pytest.mark.slow
+def test_native_sbe_stream_functional_500k():
+    valid_count, _, _ = _measure_packed_sbe_stream(
+        500000, b"NVDA", b"FEEDZ", 200000, 130.0
+    )
+    assert valid_count == 500000
+
+
+@pytest.mark.timing
 def test_native_sbe_stream_throughput_500k():
-    engine = FastQualityEngine()
-    count = 500000
-    raw_buf = bytearray(count * 128)
-
-    for i in range(count):
-        _NATIVE_LIB.fastpath_sbe_pack_tick(
-            (ctypes.c_uint8 * 128).from_buffer(raw_buf, i * 128),
-            i + 200000,
-            b"NVDA",
-            b"FEEDZ",
-            130.0 + (i % 100) * 0.02,
-            25.0,
-            129.9,
-            130.1,
-            200.0,
-            200.0,
-            1,
-            0,
-            1000.0 + i * 0.0001,
-            1000.0005,
-            1000.001,
-            0.1,
-        )
-
-    t0 = time.perf_counter_ns()
-    valid_count, results = engine.process_sbe_stream(raw_buf, count)
-    t1 = time.perf_counter_ns()
-
-    elapsed_s = (t1 - t0) / 1e9
-    eps = count / elapsed_s
-
-    assert valid_count == count
-    # Proves 500,000+ events per second goal is shattered!
+    valid_count, eps, _ = _measure_packed_sbe_stream(
+        500000, b"NVDA", b"FEEDZ", 200000, 130.0
+    )
+    assert valid_count == 500000
     assert eps > 10000000.0, f"Throughput was {eps:,.0f} eps (expected >10M eps)"
 
 
-def test_native_sbe_stream_generate_and_throughput_1m():
+def _run_generate_and_validate_1m() -> tuple[int, int, float, float, float]:
+    """Generate and validate 1M SBE frames; return (raw_len, valid_count, gen_eps, eps, lat_ns)."""
+    import gc
+
+    gc.collect()
     engine = FastQualityEngine()
     count = 1000000
 
-    # 1. Test high-speed C stream generation (1M frames)
     t_gen_0 = time.perf_counter_ns()
     raw_buf = engine.generate_sbe_stream(count, anomaly_rate=0.01)
-    t_gen_1 = time.perf_counter_ns()
-    gen_eps = count / ((t_gen_1 - t_gen_0) / 1e9)
-    assert len(raw_buf) == count * 128
-    assert gen_eps > 2000000.0  # C generator runs at >2M frames/sec on standard CI VMs
+    gen_eps = count / (max(1, time.perf_counter_ns() - t_gen_0) / 1e9)
 
-    # 2. Test 1,000,000 event validation in native C
     t0 = time.perf_counter_ns()
-    valid_count, results = engine.process_sbe_stream(raw_buf, count)
-    t1 = time.perf_counter_ns()
+    valid_count, _ = engine.process_sbe_stream(raw_buf, count)
+    dt_ns = max(1, time.perf_counter_ns() - t0)
+    return len(raw_buf), valid_count, gen_eps, count / (dt_ns / 1e9), dt_ns / count
 
-    elapsed_s = (t1 - t0) / 1e9
-    eps = count / elapsed_s
-    lat_ns = (t1 - t0) / count
 
-    # 1% anomalies injected
+@pytest.mark.slow
+def test_native_sbe_stream_generate_and_validate_1m_functional():
+    raw_len, valid_count, _, _, _ = _run_generate_and_validate_1m()
+    count = 1000000
+    assert raw_len == count * 128
     assert valid_count < count
     assert valid_count > count * 0.98
 
-    # Shatters 1 Million events/sec requirement (> 10M eps, typically 20-30M)
+
+@pytest.mark.timing
+def test_native_sbe_stream_generate_and_throughput_1m():
+    raw_len, valid_count, gen_eps, eps, lat_ns = _run_generate_and_validate_1m()
+    count = 1000000
+    assert raw_len == count * 128
+    assert gen_eps > 2000000.0  # C generator runs at >2M frames/sec on standard CI VMs
+    assert valid_count < count
+    assert valid_count > count * 0.98
     assert eps > 10000000.0, f"Throughput was {eps:,.0f} eps (expected >10M eps)"
     assert lat_ns < 150.0, f"Per-tick latency was {lat_ns:.1f} ns (expected <150 ns)"

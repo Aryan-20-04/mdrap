@@ -14,6 +14,8 @@ import pytest
 from mdrap.supervisor import PySpscRingQueue, SpscRingQueue
 from mdrap._fastpath_c import NativeSpscQueue
 
+pytestmark = pytest.mark.native
+
 
 class TestFastpathSpscAtomics:
     """Rigorous verification of ADR-005 Native C11 Atomic SPSC Queue."""
@@ -84,8 +86,8 @@ class TestFastpathSpscAtomics:
         def producer():
             for i in range(total_events):
                 while not q.offer(i):
-                    # Busy-spin on backpressure
-                    pass
+                    # Release GIL on backpressure so consumer thread can drain without switchinterval stall
+                    time.sleep(0)
 
         def consumer():
             received = 0
@@ -94,6 +96,9 @@ class TestFastpathSpscAtomics:
                 if item is not None:
                     consumer_results.append(item)
                     received += 1
+                else:
+                    # Release GIL when empty so producer thread can refill immediately
+                    time.sleep(0)
 
         t_prod = threading.Thread(target=producer)
         t_cons = threading.Thread(target=consumer)
@@ -120,6 +125,7 @@ class TestFastpathSpscAtomics:
 
         obj = MonitoredObject()
         import sys
+
         initial_refs = sys.getrefcount(obj)
 
         assert q.offer(obj)
@@ -135,8 +141,10 @@ class TestFastpathSpscAtomics:
 
     def test_dealloc_with_unpolled_items(self):
         """Verify queue garbage collection cleans up unpolled items without leaking."""
+
         class Disposable:
             freed = 0
+
             def __del__(self):
                 Disposable.freed += 1
 
@@ -148,7 +156,9 @@ class TestFastpathSpscAtomics:
         del q
         gc.collect()
 
-        assert Disposable.freed == 50, f"Expected 50 freed objects, got {Disposable.freed}"
+        assert Disposable.freed == 50, (
+            f"Expected 50 freed objects, got {Disposable.freed}"
+        )
 
     def test_dual_path_fallback_parity(self, monkeypatch):
         """Verify MDRAP_DISABLE_FASTPATH=1 cleanly falls back to pure Python."""

@@ -124,3 +124,12 @@ assert is_valid, f"Quarantine Merkle log integrity broken: {errors}"
 ```
 This guarantees that no historical quarantine records can be modified, scrubbed, or fabricated without breaking the cryptographic root chain.
 
+---
+
+## 6. Event Provenance & Evidence Boundaries (`src/mdrap/provenance.py`)
+
+`EventProvenance` binds each ingested tick's `raw_id`, `provider`, `instrument`, `data_mode` (`LIVE`, `REPLAY`, `SIMULATION`), tri-timestamp vector (`exchange_timestamp`, `receive_timestamp`, `processing_timestamp`), `payload_sha256` over raw wire bytes, `quality_status`, `quality_reasons`, and `lineage_hash` across memory, WAL, and SQLite tables.
+
+- **What local hashing proves**: An MDRAP hash chain proves that records persisted by MDRAP have not been altered, backdated, or reordered since local ingress commitment.
+- **What it does not prove**: Unless an upstream exchange signs ticks with an external asymmetric key, local hashing alone cannot independently prove that the exchange's matching engine originally emitted those wire bytes before NIC arrival.
+
