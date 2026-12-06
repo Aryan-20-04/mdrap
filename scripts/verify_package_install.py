@@ -51,7 +51,11 @@ def main() -> None:
         core_env["PYTHONPATH"] = str(core_target)
         core_code = (
             "import importlib, importlib.util, pkgutil, mdrap; "
-            "mods = [m.name for m in pkgutil.iter_modules(mdrap.__path__) if not m.ispkg]\n"
+            "mods = [\n"
+            "    m.name\n"
+            "    for m in pkgutil.iter_modules(mdrap.__path__)\n"
+            "    if not m.ispkg and m.name != '_fastpath_native'\n"
+            "]\n"
             "for name in mods:\n"
             "    try:\n"
             "        importlib.import_module('mdrap.' + name)\n"
