@@ -610,7 +610,7 @@ def measure_boundary_9_backpressure(
     wall_s = max(1e-6, t_end - t_start)
 
     stop_event.set()
-    t_cons.join(timeout=0.5)
+    t_cons.join()
 
     return {
         "events_pushed": num_events,
