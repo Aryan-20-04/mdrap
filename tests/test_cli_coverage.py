@@ -201,7 +201,6 @@ def test_cli_interactive_shell():
         "/tca AAPL",
         "/columnar",
         "/help",
-        "1",
         "2",
         "3",
         "4",
