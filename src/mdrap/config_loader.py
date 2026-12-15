@@ -366,6 +366,51 @@ def to_quality_config(resolved: dict[str, Any]) -> QualityConfig:
     )
 
 
+def _parse_val(v: str) -> Any:
+    """Convert YAML string scalar to Python type without external dependencies."""
+    if v.lower() in ("true", "yes", "on"):
+        return True
+    if v.lower() in ("false", "no", "off"):
+        return False
+    try:
+        if "." in v or "e" in v.lower():
+            return float(v)
+        return int(v)
+    except ValueError:
+        return v.strip("\"'")
+
+
+def _simple_yaml_parse(text: str) -> dict[str, Any]:
+    """Self-contained stdlib parser for nested legacy config.yaml mappings."""
+    root: dict[str, Any] = {}
+    stack: list[tuple[int, dict[str, Any]]] = [(-1, root)]
+
+    for line in text.splitlines():
+        line = line.split("#")[0].rstrip()
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        stripped = line.strip()
+
+        if ":" in stripped:
+            key, _, val = stripped.partition(":")
+            key = key.strip()
+            val = val.strip()
+
+            while len(stack) > 1 and stack[-1][0] >= indent:
+                stack.pop()
+
+            parent_dict = stack[-1][1]
+            if val:
+                parent_dict[key] = _parse_val(val)
+            else:
+                new_dict: dict[str, Any] = {}
+                parent_dict[key] = new_dict
+                stack.append((indent, new_dict))
+
+    return root
+
+
 def migrate_yaml_to_toml(
     yaml_path: str | Path | None = None,
     toml_path: str | Path | None = None,
@@ -387,25 +432,8 @@ def migrate_yaml_to_toml(
     else:
         toml_path = Path(toml_path)
 
-    raw_data: dict[str, Any] = {}
-    try:
-        import yaml
-
-        with open(yaml_path, "r", encoding="utf-8") as f:
-            raw_data = yaml.safe_load(f) or {}
-    except ImportError:
-        with open(yaml_path, "r", encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if line and not line.startswith("#") and ":" in line:
-                    k, v = line.split(":", 1)
-                    k = k.strip()
-                    v = v.strip().strip("'\"")
-                    try:
-                        v = float(v) if "." in v else int(v)
-                    except ValueError:
-                        pass
-                    raw_data[k] = v
+    with open(yaml_path, "r", encoding="utf-8") as f:
+        raw_data = _simple_yaml_parse(f.read())
 
     defaults_dict: dict[str, Any] = {}
     sections_dict: dict[str, dict[str, Any]] = {}

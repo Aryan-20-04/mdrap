@@ -1,27 +1,17 @@
 """
-MDRAP Central Platform Configuration Manager.
+MDRAP Central Platform Configuration Models and Defaults.
 
-Loads externalized configuration for quality thresholds, anomaly windows,
-watchdog timers, storage parameters, and security policies from config.yaml.
-
-Adheres to Design Principle 1 & 8: Correctness, explicit tunability,
-and zero mandatory runtime dependencies (graceful fallback if PyYAML absent).
+Defines typed configuration dataclasses (`QualityConfig`, `PlatformConfig`, etc.)
+used across the engine, quality pipeline, and `mdrap.config_loader` (`mdrap.toml`).
+Legacy `config.yaml` loading has been removed; use `mdrap config migrate` and
+`mdrap.config_loader.load_config()` instead.
 """
 
 from __future__ import annotations
 
 import os
-import sys
-import warnings
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
-
-try:
-    import yaml
-
-    _HAS_YAML = True
-except ImportError:
-    _HAS_YAML = False
 
 __stability__ = "stable"
 
@@ -245,166 +235,11 @@ class PlatformConfig:
     columnar: ColumnarConfig = field(default_factory=ColumnarConfig)
 
 
-def _simple_yaml_parse(text: str) -> dict:
-    """Lightweight stdlib fallback parser for nested YAML configs."""
-    root: dict = {}
-    # stack of (indent_level, dict_ref)
-    stack = [(-1, root)]
-
-    for line in text.splitlines():
-        line = line.split("#")[0].rstrip()
-        if not line.strip():
-            continue
-        indent = len(line) - len(line.lstrip())
-        stripped = line.strip()
-
-        if ":" in stripped:
-            key, _, val = stripped.partition(":")
-            key = key.strip()
-            val = val.strip()
-
-            # Pop stack until we find parent with strictly smaller indent
-            while len(stack) > 1 and stack[-1][0] >= indent:
-                stack.pop()
-
-            parent_dict = stack[-1][1]
-
-            if val:
-                parent_dict[key] = _parse_val(val)
-            else:
-                new_dict: dict = {}
-                parent_dict[key] = new_dict
-                stack.append((indent, new_dict))
-
-    return root
-
-
-def _parse_val(v: str) -> Any:
-    """Convert YAML string scalar to Python type."""
-    if v.lower() in ("true", "yes", "on"):
-        return True
-    if v.lower() in ("false", "no", "off"):
-        return False
-    try:
-        if "." in v or "e" in v.lower():
-            return float(v)
-        return int(v)
-    except ValueError:
-        return v.strip("\"'")
-
-
 def load_config(config_path: Optional[str] = None) -> PlatformConfig:
-    """
-    Load platform configuration from config.yaml or return defaults.
-    Searches config_path, then current directory, then project root.
-    """
-    warnings.warn(
-        "Loading configuration from config.yaml via mdrap.config is deprecated in MDRAP v3.0.0; "
-        "use mdrap.toml via mdrap.config_loader instead.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    candidates = []
-    if config_path:
-        candidates.append(config_path)
-    candidates.extend(
-        [
-            "config.yaml",
-            os.path.join(os.path.dirname(__file__), "..", "config.yaml"),
-        ]
-    )
-
-    raw_dict: dict = {}
-    for p in candidates:
-        if os.path.exists(p):
-            try:
-                with open(p, "r", encoding="utf-8") as f:
-                    content = f.read()
-                if _HAS_YAML:
-                    raw_dict = yaml.safe_load(content) or {}
-                else:
-                    raw_dict = _simple_yaml_parse(content)
-                break
-            except Exception as exc:
-                print(
-                    f"[mdrap WARNING] Failed to parse config file '{p}': {exc}. Using defaults.",
-                    file=sys.stderr,
-                )
-                continue
-
-    # 1. Quality
-    q_data = raw_dict.get("quality", {})
-    quality_cfg = QualityConfig(
-        staleness_threshold_s=float(q_data.get("staleness_threshold_s", 0.05)),
-        price_anomaly_stddev=float(q_data.get("price_anomaly_stddev", 6.0)),
-        price_window=int(q_data.get("price_window", 50)),
-        dedup_cache_size=int(q_data.get("dedup_cache_size", 200_000)),
-        reorder_window_s=float(
-            q_data.get("reorder_window_s", DEFAULT_REORDER_WINDOW_S)
-        ),
-        reorder_max_slots=int(
-            q_data.get("reorder_max_slots", DEFAULT_REORDER_MAX_SLOTS)
-        ),
-        asset_classes=q_data.get("asset_classes", {}),
-    )
-
-    # 2. BBO
-    b_data = raw_dict.get("bbo", {})
-    bbo_cfg = BBOConfig(
-        quote_ttl_s=float(b_data.get("quote_ttl_s", 2.0)),
-    )
-
-    # 3. Watchdog
-    w_data = raw_dict.get("watchdog", {})
-    watchdog_cfg = WatchdogConfig(
-        silence_threshold_s=float(w_data.get("silence_threshold_s", 2.0)),
-        degradation_threshold=float(w_data.get("degradation_threshold", 0.90)),
-        recovery_threshold=float(w_data.get("recovery_threshold", 0.93)),
-    )
-
-    # 4. Storage
-    s_data = raw_dict.get("storage", {})
-    storage_cfg = StorageConfig(
-        batch_size=int(s_data.get("batch_size", 500)),
-        wal_mode=bool(s_data.get("wal_mode", True)),
-        synchronous=str(s_data.get("synchronous", "NORMAL")),
-    )
-
-    # 5. Security
-    sec_data = raw_dict.get("security", {})
-    security_cfg = SecurityConfig(
-        rate_limit_per_sec=float(sec_data.get("rate_limit_per_sec", 20_000.0)),
-        rate_limit_capacity=float(sec_data.get("rate_limit_capacity", 40_000.0)),
-        require_hmac=bool(sec_data.get("require_hmac", False)),
-        audit_hash_algorithm=str(sec_data.get("audit_hash_algorithm", "sha256")),
-    )
-
-    # 6. Daemon
-    d_data = raw_dict.get("daemon", {})
-    env_token = os.environ.get("MDRAP_DAEMON_TOKEN", "")
-    daemon_cfg = DaemonConfig(
-        host=str(d_data.get("host", "127.0.0.1")),
-        port=int(d_data.get("port", 9876)),
-        require_auth=bool(d_data.get("require_auth", False) or bool(env_token)),
-        auth_token=env_token or str(d_data.get("auth_token", "")),
-    )
-
-    # 7. Feeds
-    f_data = raw_dict.get("feeds", {})
-    feeds_cfg = FeedsConfig(
-        default_provider=str(f_data.get("default_provider", "crypto")),
-        mock_mode=bool(f_data.get("mock_mode", False)),
-        max_queue_size=int(f_data.get("max_queue_size", 50000)),
-        polygon=dict(f_data.get("polygon", {})),
-        databento=dict(f_data.get("databento", {})),
-    )
-
-    return PlatformConfig(
-        quality=quality_cfg,
-        bbo=bbo_cfg,
-        watchdog=watchdog_cfg,
-        storage=storage_cfg,
-        security=security_cfg,
-        daemon=daemon_cfg,
-        feeds=feeds_cfg,
+    """Removed legacy config.yaml loader; always fails loudly."""
+    target = f" ({config_path})" if config_path else ""
+    raise RuntimeError(
+        f"mdrap.config.load_config(){target} and config.yaml loading have been removed. "
+        "Migrate legacy YAML via `mdrap config migrate --file config.yaml --out mdrap.toml`, "
+        "then load mdrap.toml using mdrap.config_loader.load_config()."
     )

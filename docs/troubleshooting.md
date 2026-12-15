@@ -99,11 +99,11 @@ curl http://localhost:8000/v1/health
 ### Issue 8: High Out-of-Order / Sequence-Gap Quarantines Due to Network Jitter
 - **Cause**: Microsecond UDP packet arrival jitter or multi-queue NIC race conditions delivering packets slightly out of sequence.
 - **Resolution**:
-  - Configure the in-flight reorder buffer in `config.yaml` or via CLI:
-    ```yaml
-    quality:
-      reorder_window_s: 0.005   # 5ms sliding delay window
-      reorder_max_slots: 32     # hold up to 32 slots in flight
+  - Configure the in-flight reorder buffer in `mdrap.toml` or via CLI (legacy `config.yaml` can be converted with `mdrap config migrate --file config.yaml --out mdrap.toml`):
+    ```toml
+    [defaults]
+    reorder_window_s = 0.005   # 5ms sliding delay window
+    reorder_max_slots = 32     # hold up to 32 slots in flight
     ```
   - Contiguous inverted packets will self-repair in-memory and be marked `VALID` instead of being prematurely quarantined.
 
