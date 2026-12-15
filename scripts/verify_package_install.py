@@ -11,9 +11,9 @@ from pathlib import Path
 
 
 def main() -> None:
-    if len(sys.argv) not in (3, 4):
+    if len(sys.argv) not in (2, 3, 4):
         raise SystemExit(
-            "usage: verify_package_install.py CORE_WHEEL CONTRIB_WHEEL [COMPAT_WHEEL]"
+            "usage: verify_package_install.py CORE_WHEEL [CONTRIB_WHEEL] [COMPAT_WHEEL]"
         )
     wheels = [Path(value).resolve() for value in sys.argv[1:]]
     for wheel in wheels:
