@@ -44,7 +44,7 @@ jobs:
       - name: Static Analysis & Linting
         run: |
           ruff check src/
-          ruff check tests/ scripts/ tools/ benchmarks/ --select F821,F822,E722,E402
+          ruff check src/ tests/ scripts/ tools/ benchmarks/ --select F821,F822,E722,E402
 
       - name: Verify Rules Single Source of Truth
         run: python tools/gen_reasons.py --check

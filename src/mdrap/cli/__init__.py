@@ -1788,7 +1788,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_flow.add_argument(
         "--whales",
         action="store_true",
-        help="Display only whale blocks and institutional prints",
+        help="Deprecated: no longer implemented, had no effect (removed in next minor release)",
     )
     _add_export_report_args(p_flow, "3-tab Order Flow & CVD Excel report")
 
