@@ -12,7 +12,7 @@ Run every gate cleanly on a **clean working tree** (`git status -sb`):
    ```bash
    python -m ruff format --check src/
    python -m ruff check src/
-   python -m ruff check tests/ scripts/ tools/ benchmarks/ --select F821,F822,E722,E402
+   python -m ruff check src/ tests/ scripts/ tools/ benchmarks/ --select F821,F822,E722,E402
    ```
 2. **Import Graph & Rule Synchronization**:
    ```bash
