@@ -12,7 +12,8 @@ lineage, replay verification and price/VWAP charts.
 ## Quick start
 
 ```bash
-pip install mdrap pyarrow zstandard
+pip install mdrap
+pip install pyarrow zstandard
 
 # No credentials needed for public access. For authenticated access, set
 # CRYPTOHFTDATA_API_KEY in your environment or secret manager.
