@@ -42,6 +42,17 @@ def test_resolve_venue_symbols():
     assert btc["okx"] == "BTC-USDT"
     assert btc["bybit"] == "BTCUSDT"
 
+    xno = resolve_venue_symbols("XNO")
+    assert xno["canonical"] == "XNO/USD"
+    assert xno["type"] == "CRYPTO"
+    assert xno["binance"] == "XNOUSDT"
+    assert xno["kraken"] == "NANOUSD"
+    assert xno["coinbase"] == ""
+    assert xno["okx"] == ""
+    assert xno["bybit"] == ""
+    assert resolve_venue_symbols("XNO/USD")["canonical"] == "XNO/USD"
+    assert resolve_venue_symbols("XNOUSDT")["binance"] == "XNOUSDT"
+
     aapl = resolve_venue_symbols("AAPL")
     assert aapl["canonical"] == "AAPL"
     assert aapl["type"] == "EQUITY"
@@ -138,6 +149,40 @@ def test_mock_kraken_parsing():
         assert raw.payload["ask"] == 70104.00
         assert raw.payload["bid_size"] == 2.0
         assert raw.payload["ask_size"] == 1.5
+
+
+def test_xno_skips_venues_without_a_listing():
+    """Nano (XNO) is quoted on Binance and Kraken only; other venues are skipped without a request."""
+    connector = LiveConnector()
+    with mock.patch("urllib.request.urlopen") as mock_urlopen:
+        assert connector.fetch_coinbase_quote("XNO") is None
+        assert connector.fetch_okx_quote("XNO") is None
+        assert connector.fetch_bybit_quote("XNO") is None
+        mock_urlopen.assert_not_called()
+
+    mock_data = json.dumps(
+        {
+            "result": {
+                "NANOUSD": {
+                    "a": ["0.2204", "72", "72.000"],
+                    "b": ["0.2133", "535", "535.000"],
+                    "c": ["0.2132", "71.7"],
+                }
+            }
+        }
+    ).encode("utf-8")
+    with mock.patch("urllib.request.urlopen") as mock_urlopen:
+        mock_resp = mock.MagicMock()
+        mock_resp.read.return_value = mock_data
+        mock_resp.__enter__.return_value = mock_resp
+        mock_urlopen.return_value = mock_resp
+
+        raw = connector.fetch_kraken_quote("XNO")
+        assert raw is not None
+        assert raw.payload["instrument"] == "XNO/USD"
+        assert raw.payload["bid"] == 0.2133
+        assert raw.payload["ask"] == 0.2204
+        assert "pair=NANOUSD" in mock_urlopen.call_args[0][0].full_url
 
 
 def test_mock_okx_parsing():
