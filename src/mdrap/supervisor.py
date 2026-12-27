@@ -65,13 +65,12 @@ class PySpscRingQueue:
 
 
 _NATIVE_SPSC = None
-if os.environ.get("MDRAP_DISABLE_FASTPATH") != "1":
-    try:
-        from ._fastpath_c import NativeSpscQueue as _NativeSpscQueue
+try:
+    from ._fastpath_c import NativeSpscQueue as _NativeSpscQueue
 
-        _NATIVE_SPSC = _NativeSpscQueue
-    except (ImportError, AttributeError):
-        _NATIVE_SPSC = None
+    _NATIVE_SPSC = _NativeSpscQueue
+except (ImportError, AttributeError):
+    _NATIVE_SPSC = None
 
 
 class SpscRingQueueMeta(abc.ABCMeta):

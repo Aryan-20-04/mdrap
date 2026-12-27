@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel>=0.40.0"]
+requires = ["setuptools>=77.0.0", "wheel>=0.40.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,8 @@ dynamic = ["version"]
 description = "Market Data Reliability & Acceleration Platform - Financial market infrastructure for converting noisy market feeds into validated canonical streams"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "MDRAP Team" }
 ]
@@ -81,7 +82,7 @@ test = [
     "websockets>=12.0,<17.0",
     "psutil>=6.0.0",
     "tomli>=1.1.0; python_version<'3.11'",
-    "setuptools>=61.0",
+    "setuptools>=77.0.0",
     "build>=1.0.0",
     "wheel>=0.40.0",
 ]
@@ -89,7 +90,7 @@ audit = [
     "pip-audit>=2.7.0,<3.0.0",
 ]
 dev = [
-    "setuptools>=61.0",
+    "setuptools>=77.0.0",
     "build>=1.0.0",
     "wheel>=0.40.0",
     "ruff>=0.1.0",
@@ -182,8 +183,6 @@ select = ["E", "F", "W"]
 ignore = [
     "E501",  # Line length handled by formatter
     "W291",  # Trailing whitespace in multiline SQL statements
-    "F403",  # Star imports in modular CLI and package shims
-    "F405",  # Undefined from star imports
     "F401",  # Unused imports in package shims and interfaces
 ]
 
