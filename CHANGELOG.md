@@ -5,6 +5,24 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Breaking Changes
+- **Removed legacy `config.yaml` loader (`58da94c`, `13d8f4d`)**: `mdrap.config.load_config()` now raises `RuntimeError` instead of loading YAML configuration files (target release: **6.1.0** per SemVer 2.0.0 — no version bump yet). **Migration**: convert legacy files with `mdrap config migrate --file config.yaml --out mdrap.toml` (self-contained parser) and load configuration via `mdrap.config_loader.load_config()`.
+
+### Deprecated
+- **`cmd_flow` flags (`5488d9f`)**: `--whales`, `--export`, and `--open` are accepted for one minor release and emit `Warning: <flag> is no longer implemented, had no effect (will be removed in the next minor release).` to stderr; the unreachable dead "Whale Blocks" / CSV stub block after `return 0` in `src/mdrap/cli/market.py` has been removed.
+
+### Removed
+- **Unpublished `compat/` and `contrib/` distributions (`9b453a9`, `9383c75`)**: Deleted `compat/` (`mdrap-compat`) and `contrib/` (`mdrap-contrib`), which were never published to PyPI or TestPyPI (HTTP 404), along with their CI, release-verifier, and documentation references.
+
+### Changed & Fixed
+- **CLI, runtime, and packaging hygiene (`05e4c39`, `04ae9cd`, `cbf6df7`)**:
+  - Dropped the redundant `_fsync_dir` wrapper in `src/mdrap/engine.py` in favor of calling `_durability.fsync_dir` directly.
+  - Marked consumer SDKs as `EXPERIMENTAL` in `sdk/README.md`.
+  - Guarded `src/mdrap/cli/__main__.py` with `if __name__ == "__main__":` so importing it no longer launches the interactive REPL.
+  - Loaded `_NATIVE_SPSC` unconditionally in `src/mdrap/supervisor.py` so `MDRAP_DISABLE_FASTPATH` toggles cleanly at runtime.
+  - Migrated `pyproject.toml` `[project.license]` to PEP 639 SPDX format (`license = "MIT"`, `license-files = ["LICENSE"]`), bumped `setuptools>=77.0.0`, and removed the unmatched `*.h` glob from `MANIFEST.in`.
+  - Replaced `from ._common import *` with explicit imports across all 6 `src/mdrap/cli/*.py` modules, re-enabled Ruff `F403`/`F405`, and added `src/` to the CI Ruff `F821` check (`5488d9f`).
+
 ### Behavior Changes
 - **SHM vs. TCP Sequence Isolation**: Decoupled `SHMWriter`'s shared-memory ring sequence from `MarketDataDaemon._global_seq` (`src/mdrap/shm.py`, `src/mdrap/service.py`) so SHM `TICK`/`DEPTH` writes allocate contiguous ring sequences independently of TCP broadcasts; TCP L1 subscribers no longer observe unreplayable sequence holes (`gaps_detected == 0`) while SHM consumers keep strictly contiguous ring slots.
 
