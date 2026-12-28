@@ -123,6 +123,8 @@ CRYPTO_VENUE_MAP: dict[str, tuple[str, str, str, str, str]] = {
     "DOGE/USD": ("DOGEUSDT", "DOGE-USD", "XDGUSD", "DOGE-USDT", "DOGEUSDT"),
     "XRP/USD": ("XRPUSDT", "XRP-USD", "XRPUSD", "XRP-USDT", "XRPUSDT"),
     "ADA/USD": ("ADAUSDT", "ADA-USD", "ADAUSD", "ADA-USDT", "ADAUSDT"),
+    # Nano (XNO) trades on Binance and on Kraken (as NANOUSD); empty venues are skipped.
+    "XNO/USD": ("XNOUSDT", "", "NANOUSD", "", ""),
 }
 
 
