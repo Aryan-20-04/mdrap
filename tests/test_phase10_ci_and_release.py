@@ -62,17 +62,15 @@ def test_wheels_and_sanitizers_workflows_valid():
 
 
 def test_version_consistency_across_packages():
-    """Verify that _version.py, contrib, and compat packages share identical canonical version."""
+    """Verify canonical version declaration in _version.py and pyproject.toml dynamic config."""
     from mdrap._version import __version__ as core_ver
 
-    # Contrib pyproject.toml
-    contrib_toml = _REPO_ROOT / "contrib" / "pyproject.toml"
-    with open(contrib_toml, "rb") as f:
-        contrib_data = tomllib.load(f)
-    assert contrib_data["project"]["version"] == core_ver
-
-    # Compat pyproject.toml
-    compat_toml = _REPO_ROOT / "compat" / "pyproject.toml"
-    with open(compat_toml, "rb") as f:
-        compat_data = tomllib.load(f)
-    assert compat_data["project"]["version"] == core_ver
+    assert re.match(r"^\d+\.\d+\.\d+", core_ver), f"Invalid version: {core_ver}"
+    pyproject_toml = _REPO_ROOT / "pyproject.toml"
+    with open(pyproject_toml, "rb") as f:
+        data = tomllib.load(f)
+    assert "version" in data["project"].get("dynamic", [])
+    assert (
+        data["tool"]["setuptools"]["dynamic"]["version"]["attr"]
+        == "mdrap._version.__version__"
+    )

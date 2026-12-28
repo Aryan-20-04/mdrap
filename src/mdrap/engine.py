@@ -465,16 +465,6 @@ class EngineConfig:
     async_projections: bool = False
 
 
-def _fsync_dir(dirpath: str) -> None:
-    """Fsync directory on POSIX platforms to guarantee directory entry durability.
-
-    On POSIX operating systems, renaming or unlinking a file alters directory entries,
-    which must be fsynced on the parent directory file descriptor to survive power loss.
-    On Windows (NT), directory entries are updated synchronously by the NTFS journal.
-    """
-    fsync_dir(dirpath)
-
-
 class Engine:
     """Unified deterministic engine and streaming pipeline facade for MDRAP.
 
@@ -2967,8 +2957,8 @@ class Engine:
         2. Serialize state to canonical JSON and compute SHA-256 outside self._lock to avoid submit latency spikes.
         3. Write to temporary file with flush() + os.fsync() to prevent torn writes.
         4. Re-read and verify SHA-256 prior to publication.
-        5. Atomically publish versioned snapshot via os.replace() and _fsync_dir().
-        6. Atomically publish compatibility pointer 'snapshot.json' via os.replace() and _fsync_dir().
+        5. Atomically publish versioned snapshot via os.replace() and fsync_dir().
+        6. Atomically publish compatibility pointer 'snapshot.json' via os.replace() and fsync_dir().
         7. Atomically publish 'snapshot_manifest.json' recording all available snapshots.
         8. Retain up to max_snapshots_retained versioned snapshot files.
         9. Safe WAL pruning: Retain WAL segments covering at least min_wal_snapshots_retained fallback
@@ -3055,7 +3045,7 @@ class Engine:
             raise RuntimeError("Snapshot write-verification failed SHA-256 check")
 
         os.replace(tmp_path, versioned_path)
-        _fsync_dir(snap_dir)
+        fsync_dir(snap_dir)
 
         # Also atomically publish snapshot.json for legacy/tool compatibility
         tmp_latest = os.path.join(
@@ -3066,7 +3056,7 @@ class Engine:
             f.flush()
             fsync_fd(f.fileno())
         os.replace(tmp_latest, latest_path)
-        _fsync_dir(snap_dir)
+        fsync_dir(snap_dir)
 
         # Update snapshot_manifest.json
         manifest_path = os.path.join(snap_dir, "snapshot_manifest.json")
@@ -3089,7 +3079,7 @@ class Engine:
             f.flush()
             fsync_fd(f.fileno())
         os.replace(tmp_manifest, manifest_path)
-        _fsync_dir(snap_dir)
+        fsync_dir(snap_dir)
 
         # Retain up to max_snapshots_retained snapshot files
         all_versioned = sorted(

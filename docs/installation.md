@@ -38,7 +38,7 @@ MDRAP core follows a **zero-mandatory-dependency** philosophy. The core normaliz
 | `pip install -e .` | None (stdlib only) | Core normalization, validation, WAL storage, and baseline CLI. |
 | `pip install -e .[api]` | `fastapi`, `uvicorn`, `httpx` | Production REST API and WebSocket streaming server (`mdrap serve`). |
 | `pip install -e .[ui]` | `rich` | Rich terminal UI formatting and dashboards. |
-| `pip install -e .[config]` | `pyyaml` | YAML configuration loading (`[yaml]` alias also supported). |
+| `pip install -e .[config]` | `pyyaml` | Deprecated optional YAML extra (`config.yaml` loader removed; use `mdrap.toml`). |
 | `pip install -e .[feeds]` | `websockets` | Live public exchange WebSocket connectors. |
 | `pip install -e .[all]` | `rich`, `websockets`, `fastapi`, `uvicorn`, `httpx`, `pyyaml` | Complete runtime features for development and production operations. |
 | `pip install -e .[dev]` | `pytest`, `pytest-timeout`, `pytest-asyncio`, `pytest-cov`, `ruff`, `build`, `setuptools`, `wheel` | Test runner, linters, type checks, and wheel builders (`[audit]` adds `pip-audit`). |

@@ -120,10 +120,6 @@ def main() -> None:
     assert f'__version__ = "{VERSION}"' in source_version, (
         "release script version is stale"
     )
-    contrib_config = (ROOT / "contrib" / "pyproject.toml").read_text(encoding="utf-8")
-    assert f'version = "{VERSION}"' in contrib_config, "contrib/core versions differ"
-    compat_config = (ROOT / "compat" / "pyproject.toml").read_text(encoding="utf-8")
-    assert f'version = "{VERSION}"' in compat_config, "compat/core versions differ"
     subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "verify_import_graph.py")],
         cwd=ROOT,
@@ -131,10 +127,6 @@ def main() -> None:
     )
     DIST.mkdir(exist_ok=True)
     core_wheel, core_sdist = build(ROOT, "mdrap")
-    contrib_dir = ROOT / "contrib"
-    contrib_wheel, contrib_sdist = build(contrib_dir, "mdrap-contrib")
-    compat_dir = ROOT / "compat"
-    compat_wheel, compat_sdist = build(compat_dir, "mdrap-compat")
 
     check_wheel(
         core_wheel,
@@ -163,34 +155,6 @@ def main() -> None:
     assert core_wheel_modules == expected_core_modules, (
         f"core wheel module ownership differs: unexpected={sorted(core_wheel_modules - expected_core_modules)}, missing={sorted(expected_core_modules - core_wheel_modules)}"
     )
-    compat_modules = {path.stem for path in (compat_dir / "src").glob("*.py")}
-    check_wheel(
-        compat_wheel,
-        {f"{name}.py" for name in compat_modules},
-        {f"{name}.py" for name in compat_modules},
-    )
-    expected_contrib_modules = (
-        {
-            path.relative_to(contrib_dir / "src").as_posix()
-            for path in (contrib_dir / "src" / "mdrap").rglob("*.py")
-        }
-        if (contrib_dir / "src" / "mdrap").exists()
-        else set()
-    )
-    check_wheel(
-        contrib_wheel,
-        expected_contrib_modules,
-        {"mdrap"} if expected_contrib_modules else set(),
-    )
-    with zipfile.ZipFile(contrib_wheel) as archive:
-        contrib_wheel_modules = {
-            name
-            for name in archive.namelist()
-            if name.endswith(".py") and name.startswith("mdrap/")
-        }
-    assert contrib_wheel_modules == expected_contrib_modules, (
-        f"contrib wheel module ownership differs: unexpected={sorted(contrib_wheel_modules - expected_contrib_modules)}, missing={sorted(expected_contrib_modules - contrib_wheel_modules)}"
-    )
     check_sdist(
         core_sdist,
         {
@@ -201,33 +165,16 @@ def main() -> None:
             "src/mdrap/rules.def",
         },
     )
-    expected_contrib_sdist = {"pyproject.toml", "README.md"}
-    if (contrib_dir / "src" / "mdrap").exists():
-        expected_contrib_sdist |= {
-            "src/mdrap/cli/__init__.py",
-            "src/mdrap/cli/market.py",
-            "src/mdrap/portfolio.py",
-        }
-    check_sdist(
-        contrib_sdist,
-        expected_contrib_sdist,
-    )
-    check_sdist(
-        compat_sdist,
-        {"pyproject.toml", "README.md", "src/models.py", "src/_version.py"},
-    )
     subprocess.run(
         [
             sys.executable,
             str(ROOT / "scripts" / "verify_package_install.py"),
             str(core_wheel),
-            str(contrib_wheel),
-            str(compat_wheel),
         ],
         cwd=ROOT,
         check=True,
     )
-    print("Core and contrib release artifact gates passed.")
+    print("Core release artifact gates passed.")
 
 
 if __name__ == "__main__":

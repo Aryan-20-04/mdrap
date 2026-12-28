@@ -9,8 +9,8 @@ from mdrap.config import (
     PlatformConfig,
     QualityConfig,
     load_config,
-    _simple_yaml_parse,
 )
+from mdrap.config_loader import _simple_yaml_parse
 from mdrap.models import CanonicalEvent, EventType
 from mdrap.quality import QualityEngine
 
@@ -28,13 +28,9 @@ def test_default_config_creation():
 
 
 def test_config_yaml_loading():
-    """Verifies loading the project's config.yaml parses all sections."""
-    cfg = load_config()
-    assert cfg.quality.price_window == 50
-    assert "crypto" in cfg.quality.asset_classes
-    assert "equities" in cfg.quality.asset_classes
-    assert cfg.quality.asset_classes["crypto"]["staleness_threshold_s"] == 2.0
-    assert cfg.quality.asset_classes["equities"]["staleness_threshold_s"] == 0.25
+    """Verifies removed legacy config.yaml loader raises a loud RuntimeError."""
+    with pytest.raises(RuntimeError, match="mdrap config migrate"):
+        load_config()
 
 
 def test_asset_class_overrides():

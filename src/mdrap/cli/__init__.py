@@ -4,7 +4,24 @@ from __future__ import annotations
 
 __stability__ = "beta"
 
-from ._common import *
+import argparse
+import difflib
+import json
+import os
+import re
+import shlex
+import sys
+import time
+
+from ._common import (
+    Console,
+    Panel,
+    __version__,
+    _add_sim_flags,
+    _ensure_db_dir,
+    render_brand_header,
+    render_gemini_tips,
+)
 from .core import cmd_run
 from .core import cmd_benchmark
 from .core import cmd_compare
@@ -1788,7 +1805,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_flow.add_argument(
         "--whales",
         action="store_true",
-        help="Display only whale blocks and institutional prints",
+        help="Deprecated: no longer implemented, had no effect (removed in next minor release)",
     )
     _add_export_report_args(p_flow, "3-tab Order Flow & CVD Excel report")
 

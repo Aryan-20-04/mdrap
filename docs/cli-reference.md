@@ -646,9 +646,9 @@ Total canonical commands documented: **66** (with 76 aliases; 142 total parser e
 | `--db` | Database path (default: `data/mdrap.db`) |
 | `-c`, `--count` | Number of trades to analyze (default: 500) (default: `500`) |
 | `-s`, `--seed` | Deterministic random seed (default: `42`) |
-| `--whales` | Display only whale blocks and institutional prints |
-| `--export` | Export 3-tab Order Flow & CVD Excel report (.xlsx) |
-| `--open` | Open exported report in Microsoft Excel (Windows only) |
+| `--whales` | Deprecated: no longer implemented, had no effect (removed next minor release) |
+| `--export` | Deprecated: no longer implemented, had no effect (removed next minor release) |
+| `--open` | Deprecated: no longer implemented, had no effect (removed next minor release) |
 
 ---
 

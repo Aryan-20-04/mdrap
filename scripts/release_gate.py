@@ -40,13 +40,8 @@ def print_banner(text: str) -> None:
 def _get_env() -> dict[str, str]:
     env = os.environ.copy()
     src_dir = os.path.join(_REPO_ROOT, "src")
-    contrib_dir = os.path.join(_REPO_ROOT, "contrib", "src")
     existing_pp = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = (
-        f"{src_dir}{os.pathsep}{contrib_dir}{os.pathsep}{existing_pp}"
-        if existing_pp
-        else f"{src_dir}{os.pathsep}{contrib_dir}"
-    )
+    env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{existing_pp}" if existing_pp else src_dir
     return env
 
 

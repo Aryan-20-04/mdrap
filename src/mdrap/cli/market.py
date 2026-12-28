@@ -1,4 +1,20 @@
-from ._common import *
+import json
+import os
+import sys
+import time
+
+from ._common import (
+    Console,
+    Panel,
+    Pipeline,
+    Store,
+    Table,
+    _ensure_db_dir,
+    _generate_baseline_candles,
+    _load_or_fetch_depth_events,
+    _parse_timeframe_interval,
+    _t,
+)
 
 __stability__ = "beta"
 
@@ -1949,55 +1965,15 @@ def cmd_flow(args):
             show_lines=True,
         )
     )
+    for attr, flag in (
+        ("whales", "--whales"),
+        ("export", "--export"),
+        ("open", "--open"),
+    ):
+        if getattr(args, attr, None):
+            print(
+                f"Warning: {flag} is no longer implemented, had no effect "
+                "(will be removed in the next minor release).",
+                file=sys.stderr,
+            )
     return 0
-
-    # Table 3: Whale Blocks
-    whales = tracker.get_whale_blocks(limit=10)
-    if whales:
-        wh_cols = [
-            ("Side", "left", "bold"),
-            ("Size", "right", "bold magenta"),
-            ("Price", "right", "white"),
-            ("Notional Value", "right", "bold green"),
-            ("Broker / MPID", "left", "cyan"),
-            ("Category", "left", "yellow"),
-        ]
-        wh_rows = []
-        for w in whales:
-            s_col = "green" if w.aggressor_side == AggressorSide.BUY else "red"
-            wh_rows.append(
-                [
-                    f"[{s_col}]{w.aggressor_side.value}[/{s_col}]",
-                    f"{w.size:,.0f}",
-                    f"${w.price:,.2f}",
-                    f"${w.notional:,.2f}",
-                    w.broker_mpid or "ANON",
-                    w.flow_category.value,
-                ]
-            )
-        console.print()
-        console.print(
-            _t(
-                f"Whale Block Trades & Smart Money Prints (Top {len(whales)})",
-                wh_cols,
-                wh_rows,
-                show_lines=True,
-            )
-        )
-
-    # Optional CSV Export
-    if getattr(args, "export", None) or getattr(args, "open", False):
-        out_path = getattr(args, "export", None)
-        if not out_path or out_path is True:
-            out_path = f"data/reports/OrderFlow_{sym}.csv"
-        os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-        import csv
-
-        with open(out_path, "w", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            w.writerow(["metric", "value"])
-            w.writerow(["symbol", sym])
-        console.print(
-            f"\n[bold green]✔ Exported Order Flow CSV report:[/bold green] [cyan]{out_path}[/cyan]"
-        )
-    console.print()

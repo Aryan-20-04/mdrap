@@ -24,13 +24,8 @@ def test_c04_version_consistency():
 
     assert __version__ == "6.0.8"
 
-    compat_toml = (REPO_ROOT / "compat" / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "6.0.8"' in compat_toml
-
-    contrib_toml = (REPO_ROOT / "contrib" / "pyproject.toml").read_text(
-        encoding="utf-8"
-    )
-    assert 'version = "6.0.8"' in contrib_toml
+    pyproject_toml = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'version = {attr = "mdrap._version.__version__"}' in pyproject_toml
 
     cargo_toml = (REPO_ROOT / "sdk" / "rust" / "Cargo.toml").read_text(encoding="utf-8")
     assert (

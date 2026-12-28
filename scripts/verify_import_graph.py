@@ -84,8 +84,6 @@ def main() -> None:
             assert source.read_bytes() == compat_sources[name].read_bytes(), (
                 f"stale shim copy: {name}"
             )
-    else:
-        assert (ROOT / "compat" / "src").is_dir(), "compat distribution src missing"
 
     root_cli = ROOT / "src" / "mdrap" / "cli"
     contrib_cli = ROOT / "contrib" / "src" / "mdrap" / "cli"

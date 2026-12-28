@@ -87,24 +87,15 @@ def test_daemon_stats_includes_shm_telemetry():
 
 
 def test_config_parse_failure_surfaced_to_stderr():
-    stderr_capture = io.StringIO()
-    old_stderr = sys.stderr
-    sys.stderr = stderr_capture
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
+        f.write("invalid: [yaml: broken: ::")
+        temp_path = f.name
     try:
-        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
-            f.write("invalid: [yaml: broken: ::")
-            temp_path = f.name
-        try:
-            cfg = load_config(temp_path)
-            err_output = stderr_capture.getvalue()
-            assert "WARNING" in err_output
-            assert "Failed to parse config file" in err_output
-            assert isinstance(cfg.quality, QualityConfig)
-        finally:
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
+        with pytest.raises(RuntimeError, match="config.yaml loading have been removed"):
+            load_config(temp_path)
     finally:
-        sys.stderr = old_stderr
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
 
 
 def test_ws_feed_corrupt_frame_returns_malformed_event():
